@@ -1,0 +1,113 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>设置 · 小车巡逻</title>
+  <link rel="stylesheet" href="/bento.css">
+  <link rel="stylesheet" href="/settings.css">
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand"><span class="brand-mark">WT</span>
+      <div><strong>设置</strong><span>special points · stations · security</span></div></div>
+    <div class="status-pills"><span class="pill"><i id="connectionDot" class="dot"></i><span id="connectionText">正在连接</span></span></div>
+    <nav class="topnav">
+      <select id="mapSelect"></select>
+      <a href="/admin" class="quiet-link">← 返回控制台</a>
+    </nav>
+  </header>
+
+  <main class="bento settings-grid">
+    <section id="authCard" class="card span4 auth-card hidden tile-5">
+      <div class="card-head"><div class="card-title">需要管理员令牌</div></div>
+      <div class="auth-row">
+        <label class="field">控制令牌<input id="authTokenInput" type="password" autocomplete="off" placeholder="与管理员页相同的令牌"></label>
+        <button id="authConnect" class="primary-button" type="button">连接</button>
+      </div>
+      <p class="card-note">设置页只允许管理员访问；令牌保存在浏览器会话里。</p>
+    </section>
+
+    <section class="card span2 special-map-card">
+      <div class="card-head"><div class="card-title">特殊点</div>
+        <small class="card-sub" id="specialState">未设置</small></div>
+      <div class="map-viewport">
+        <canvas id="specialCanvas" width="452" height="226"></canvas>
+        <div id="specialEmpty" class="map-empty">正在加载地图...</div>
+      </div>
+      <div class="btn-row cols2">
+        <button type="button" id="setStartBtn">设初始点</button>
+        <button type="button" id="setUnloadBtn">设卸货点</button>
+      </div>
+      <p class="card-note" id="specialHint">点按钮后在地图上点选位置；初始点与卸货点至少相距 0.5 m。</p>
+      <div class="btn-row cols2">
+        <button type="button" id="clearSpecialBtn" class="danger-button">清除特殊点</button>
+        <span class="card-note">卸货阈值 / 停留：接口预留，暂未启用</span>
+      </div>
+    </section>
+
+    <section class="card span1 panel-auth-card tile-1">
+      <div class="card-head"><div class="card-title">触屏面板密码</div></div>
+      <label class="field">新密码<input id="panelPasswordInput" type="password" placeholder="至少 6 位"></label>
+      <button id="panelPasswordSave" class="primary-button" type="button">保存面板密码</button>
+      <p class="card-note">默认 92956611；修改后触屏面板需要重新登录。</p>
+    </section>
+
+    <section class="card span1 station-card">
+      <div class="card-head"><div class="card-title">工位叫车</div>
+        <small class="card-sub" id="stationCount">0 个工位</small></div>
+      <button id="stationAddButton" class="primary-button">新增工位</button>
+      <div id="stationList" class="station-list"></div>
+      <div id="stationEmpty" class="empty-note">还没有工位，点“新增”创建</div>
+      <p class="card-note">工位端入口：<a href="/" target="_blank">/</a>（工位账号登录，只看自己的数据）</p>
+    </section>
+
+    <section id="stationEditor" class="card span2 editor-section hidden tile-2">
+      <div class="card-head"><div class="card-title"><span id="stationEditorTitle">工位设置</span></div>
+        <button id="stationDeleteButton" class="danger-icon" title="删除工位">×</button></div>
+      <label class="field">工位名称<input id="stationNameInput" maxlength="60" placeholder="如 装配一线"></label>
+      <div class="repeat-row">
+        <label class="field">登录账号<input id="stationUsernameInput" maxlength="40" autocapitalize="off" spellcheck="false" placeholder="如 line1"></label>
+        <label class="field">登录密码<input id="stationPasswordInput" type="password" autocomplete="new-password" placeholder="留空表示不修改"></label>
+      </div>
+      <div class="repeat-row">
+        <label class="field">叫车模式<select id="stationModeInput">
+          <option value="manual">手动确认</option><option value="auto">自动叫车</option></select></label>
+        <label class="field">自动冷却 / 秒<input id="stationCooldownInput" type="number" min="0" max="86400" value="30"></label>
+      </div>
+      <label class="field">工位总阈值<input id="stationThresholdInput" type="number" min="0" max="1000000" value="0" title="0 表示不按总数触发，只按物品阈值"></label>
+      <div class="field">绑定停车点（可多选，多个工位可共用同一个停车点）
+        <div id="stationPointsInput" class="station-points"></div></div>
+      <div class="card-head"><div class="card-title">物品</div>
+        <button id="stationItemAdd" class="quiet-button">添加物品</button></div>
+      <div id="stationItemList" class="station-item-list"></div>
+      <div class="btn-row cols2">
+        <button id="stationSaveButton" class="primary-button">保存工位</button>
+        <button id="stationEditorClose" class="secondary-button">收起</button>
+      </div>
+    </section>
+
+    <section class="card span1 jobs-card tile-6">
+      <div class="card-head"><div class="card-title">进行中的叫车作业</div></div>
+      <div id="stationJobs" class="station-jobs"></div>
+      <div id="jobsEmpty" class="empty-note">当前没有进行中的作业</div>
+    </section>
+
+    <section class="card span1 auth-card">
+      <div class="card-head"><div class="card-title">登录安全</div>
+        <small class="card-sub" id="authPolicy">--</small></div>
+      <div id="authLocks" class="auth-locks hidden"></div>
+      <div id="authEvents" class="auth-events"></div>
+    </section>
+  </main>
+  <div id="modalOverlay" class="modal-overlay hidden">
+    <div class="modal" role="dialog" aria-modal="true">
+      <div class="modal-title" id="modalTitle"></div>
+      <p class="modal-message" id="modalMessage"></p>
+      <div class="modal-actions" id="modalActions"></div>
+    </div>
+  </div>
+  <div id="toast" role="status"></div>
+  <script src="/settings.js"></script>
+</body>
+</html>

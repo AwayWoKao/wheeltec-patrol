@@ -1,0 +1,78 @@
+# slam_toolbox 定位模式参数（mini_mec / X10 雷达 / Jazzy）
+# 基于 wheeltec_slam_toolbox 的 mapper_params_online_async.yaml 修改：
+#   mode: mapping -> localization，并从序列化位姿图加载 my_map。
+# 注意： odom_frame/base_frame 与建图时一致（odom_combined / base_footprint），
+#       scan_topic 用 /scan（原始扫描；slam_toolbox 自带 speckle/ outliers 处理，
+#       与 AMCL 用 /scan_filtered 不同，scan->scan_filtered 偏差对图匹配影响极小）。
+slam_toolbox:
+  ros__parameters:
+    # Plugin params
+    solver_plugin: solver_plugins::CeresSolver
+    ceres_linear_solver: SPARSE_NORMAL_CHOLESKY
+    ceres_preconditioner: SCHUR_JACOBI
+    ceres_trust_strategy: LEVENBERG_MARQUARDT
+    ceres_dogleg_type: TRADITIONAL_DOGLEG
+    ceres_loss_function: None
+
+    # ROS Parameters
+    odom_frame: odom_combined
+    map_frame: map
+    base_frame: base_footprint
+    scan_topic: /scan_filtered
+    use_map_saver: true
+    mode: localization
+
+    # 定位启动：加载既有位姿图（与 my_map.pgm 同源的序列化文件）
+    # map_file_name 不带扩展名；工具会在同目录找 .posegraph/.data
+    map_file_name: /home/gdut/ros2_ws/maps/my_map_v2
+    # 互斥选项：给定位则忽略 dock
+    # map_start_pose: [0.0, 0.0, 0.0]
+    # map_start_at_dock: true
+
+    debug_logging: false
+    throttle_scans: 1
+    transform_publish_period: 0.02
+    map_update_interval: 2.0        # 定位模式下更频繁刷新栅格(动态障碍可见)
+    resolution: 0.05
+    restamp_tf: false
+    min_laser_range: 0.0
+    max_laser_range: 20.0
+    minimum_time_interval: 0.5
+    transform_timeout: 0.2
+    tf_buffer_duration: 30.0
+    stack_size_to_use: 40000000
+    enable_interactive_mode: true
+
+    # General Parameters
+    use_scan_matching: true
+    use_scan_barycenter: true
+    minimum_travel_distance: 0.5
+    minimum_travel_heading: 0.5
+    scan_buffer_size: 3
+    scan_buffer_maximum_scan_distance: 10.0
+    link_match_minimum_response_fine: 0.1
+    link_scan_maximum_distance: 1.5
+    do_loop_closing: true
+    loop_match_minimum_chain_size: 3
+    loop_match_maximum_variance_coarse: 3.0
+    loop_match_minimum_response_coarse: 0.35
+    loop_match_minimum_response_fine: 0.45
+
+    # Correlation Parameters
+    correlation_search_space_dimension: 0.5
+    correlation_search_space_resolution: 0.01
+    correlation_search_space_smear_deviation: 0.1
+
+    # Loop Closure Parameters
+    loop_search_space_dimension: 8.0
+    loop_search_space_resolution: 0.05
+    loop_search_space_smear_deviation: 0.03
+
+    # Scan Matcher Parameters
+    distance_variance_penalty: 0.5
+    angle_variance_penalty: 1.0
+    fine_search_angle_offset: 0.00349
+    robust_coefficient: 3.99
+
+    # 移除大幅位姿跳变的保护（定位模式保持默认即可）
+    position_minimum_score: 0.1

@@ -1,0 +1,39 @@
+# cbgl_ros2 - scan-to-map-scan matching parameters.
+#
+# CBGL splits these into configuration_files/params_fsm.yaml (used when the
+# sensor's field of view is a full turn) and params_csm.yaml (used when it is
+# less). This port runs the FSM path, so only the FSM parameters appear here.
+#
+# The names and values are params_fsm.yaml verbatim, except that `size_scan` is
+# dropped: cbgl.cpp never reads it (CBGL::initParams reads num_iterations,
+# xy_bound, t_bound, max_counter, min_magnification_size, max_magnification_size
+# and max_recoveries at cbgl.cpp:1038-1099, and nothing else).
+#
+# The defaults CBGL falls back to when a parameter is missing (cbgl.cpp:1041-1099)
+# are different, and are listed beside each one.
+
+/cbgl_node:
+  ros__parameters:
+
+    # FSM params_fsm.yaml:3-4
+    #
+    # size_scan: 360   <- NOT READ BY cbgl.cpp. Dropped.
+    #
+    # How many times the rotation/translation pair is run. CBGL's own fallback
+    # when the parameter is absent is 2 (cbgl.cpp:1044).
+    num_iterations: 3
+
+    # The oversampling the matcher may reach. Larger buys accuracy with time.
+    min_magnification_size: 0
+    max_magnification_size: 3
+
+    # Axis-wise radius, in metres, for generating a fresh estimate when a match
+    # goes badly. CBGL's fallback is 0.2 (cbgl.cpp:1053).
+    xy_bound: 1.2
+
+    # The same, angular, in radians. CBGL's fallback is pi/4 (cbgl.cpp:1060).
+    t_bound: 0.786
+
+    # Lower values decrease execution time. Fallbacks: 200 and 10.
+    max_counter: 200
+    max_recoveries: 10

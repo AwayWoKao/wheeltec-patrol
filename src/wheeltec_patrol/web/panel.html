@@ -1,0 +1,75 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#0d1114">
+  <title>小车触屏面板</title>
+  <link rel="stylesheet" href="/bento.css">
+  <link rel="stylesheet" href="/panel.css">
+</head>
+<body>
+  <main class="layout">
+    <section class="map-side">
+      <div class="map-head">
+        <span id="mapName">地图</span>
+        <span id="poseText">--</span>
+      </div>
+      <div class="map-wrap">
+        <canvas id="panelMap" width="480" height="360"></canvas>
+        <div id="mapHint" class="map-hint">地图加载中…</div>
+      </div>
+    </section>
+
+    <section class="control-side">
+      <header class="target-card" id="targetCard">
+        <span class="eyebrow">当前任务</span>
+        <h1 id="targetName">空闲</h1>
+        <p id="targetDetail">等待工位请求</p>
+      </header>
+
+      <div class="button-row">
+        <button id="detourBtn" class="detour" type="button">强制暂停 · 前往卸货区</button>
+        <button id="startBtn" class="detour home" type="button">回初始点</button>
+      </div>
+
+      <section class="manual" id="manualZone">
+        <div class="pad">
+          <button data-move="fl" type="button">↖</button>
+          <button data-move="fwd" type="button">▲</button>
+          <button data-move="fr" type="button">↗</button>
+          <button data-move="left" type="button">◀</button>
+          <button data-move="stop" class="stop" type="button">■</button>
+          <button data-move="right" type="button">▶</button>
+          <button data-move="bl" type="button">↙</button>
+          <button data-move="back" type="button">▼</button>
+          <button data-move="br" type="button">↘</button>
+        </div>
+        <p class="hint" id="manualHint">无任务时可手动移动（按住方向键）</p>
+      </section>
+
+      <footer class="panel-foot">
+        <span id="statusText">正在连接…</span>
+        <button id="logoutBtn" class="quiet" type="button">退出</button>
+      </footer>
+
+      <div id="completeLayer" class="complete-layer hidden">
+        <span class="arrived">已到达</span>
+        <h2 id="arrivedName">--</h2>
+        <button id="completeBtn" class="complete" type="button">完成</button>
+      </div>
+    </section>
+  </main>
+  <div id="loginLayer" class="login-layer hidden">
+    <div class="login-card">
+      <h2>触屏面板</h2>
+      <p>请输入面板密码</p>
+      <input id="panelPasswordInput" type="password" inputmode="numeric"
+             autocomplete="current-password" placeholder="密码">
+      <button id="panelLoginBtn" type="button">进入</button>
+      <p id="loginError" class="login-error"></p>
+    </div>
+  </div>
+  <script src="/panel.js"></script>
+</body>
+</html>

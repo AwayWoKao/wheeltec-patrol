@@ -1,0 +1,110 @@
+/* 管理端页面样式（基于 bento.css 设计系统） */
+body { overflow-x: hidden; }
+.topbar { height: 60px; display: flex; align-items: center; gap: 18px; padding: 0 22px;
+  background: var(--card); border-bottom: 1px solid var(--line); }
+.brand { display: flex; align-items: center; gap: 12px; }
+.brand-mark { display: grid; place-items: center; width: 38px; height: 38px; border-radius: 12px;
+  background: var(--accent); color: #fff; font-size: 13px; font-weight: 800; }
+.brand div { display: flex; flex-direction: column; }
+.brand strong { font-size: 15px; }
+.brand span:last-child { color: var(--ink-muted); font-size: 10px; text-transform: uppercase; letter-spacing: .06em; }
+.status-pills { display: flex; gap: 10px; margin-left: auto; }
+.pill { display: flex; align-items: center; gap: 7px; padding: 6px 12px; border: 1px solid var(--line);
+  border-radius: 999px; background: var(--canvas); color: var(--ink-muted); font-size: 12px; }
+.loc-status[data-verdict="good"] .dot { background: var(--green); box-shadow: 0 0 0 3px rgba(48,164,108,.16); }
+.loc-status[data-verdict="weak"] .dot { background: var(--amber); box-shadow: 0 0 0 3px rgba(217,131,36,.16); }
+.loc-status[data-verdict="lost"] .dot, .loc-status[data-verdict="wrong"] .dot { background: var(--red); box-shadow: 0 0 0 3px rgba(209,73,63,.16); }
+.topnav { display: flex; gap: 8px; }
+.quiet-link { color: var(--ink-muted); text-decoration: none; padding: 8px 14px; border: 1px solid var(--line);
+  border-radius: 12px; font-size: 13px; background: var(--card); }
+.quiet-link:hover { color: var(--accent); border-color: var(--accent); }
+
+.admin-grid { min-height: calc(100vh - 100px); padding: 20px; align-content: start; }
+.map-card { padding: 14px; min-height: 440px; }
+.map-tools { display: flex; align-items: center; gap: 8px; }
+.map-tools select { width: 190px; min-height: 34px; font-size: 13px; }
+.map-viewport { position: relative; flex: 1; min-height: 0; display: grid; place-items: center;
+  background: var(--canvas); border-radius: 14px; overflow: hidden;
+  background-image: linear-gradient(#eceef2 1px, transparent 1px), linear-gradient(90deg, #eceef2 1px, transparent 1px);
+  background-size: 26px 26px; }
+#mapCanvas { display: block; max-width: calc(100% - 24px); max-height: calc(100% - 24px);
+  border: 1px solid var(--line); border-radius: 12px; box-shadow: var(--shadow);
+  cursor: crosshair; background: #fff; }
+.map-empty { position: absolute; color: var(--ink-muted); font-size: 13px; }
+.map-footer { display: flex; align-items: center; gap: 14px; color: var(--ink-muted); font-size: 11px; flex-wrap: wrap; }
+.map-footer output { font-family: ui-monospace, monospace; }
+.map-footer #mapMeta { margin-left: auto; }
+
+.mode-switch { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.mode-switch button { background: var(--canvas); color: var(--ink-muted); border: 1px solid var(--line); }
+.mode-switch button.active { background: rgba(0,113,227,.08); border-color: var(--accent); color: var(--accent); font-weight: 700; }
+
+.stack-health { display: flex; gap: 14px; font-size: 12px; color: var(--ink-muted); flex-wrap: wrap; }
+.stack-health span { display: flex; align-items: center; gap: 5px; }
+.stack-health output, .stack-meta output { font-family: ui-monospace, monospace; color: var(--ink); }
+.stack-meta { display: flex; gap: 14px; font-size: 12px; color: var(--ink-muted); }
+.save-map-area { border-top: 1px dashed var(--line); padding-top: 10px; display: grid; gap: 8px; }
+.save-map-preview { font-size: 12px; color: var(--ink-muted); }
+.save-map-preview strong { color: var(--accent); font-family: ui-monospace, monospace; }
+.save-map-actions { display: grid; grid-template-columns: 1fr auto; gap: 8px; align-items: center; }
+
+.loc-badge { display: grid; gap: 4px; padding: 12px 14px; border: 1px solid var(--line); border-left-width: 5px;
+  border-radius: 14px; background: var(--canvas); }
+.loc-badge strong { font-size: 15px; }
+.loc-badge span { color: var(--ink-muted); font-size: 12px; line-height: 1.5; }
+.loc-badge[data-verdict="unknown"] { border-left-color: #c2c8cf; }
+.loc-badge[data-verdict="good"] { border-left-color: var(--green); background: #f0faf4; }
+.loc-badge[data-verdict="good"] strong { color: var(--green); }
+.loc-badge[data-verdict="weak"] { border-left-color: var(--amber); background: #fff8ec; }
+.loc-badge[data-verdict="weak"] strong { color: var(--amber); }
+.loc-badge[data-verdict="lost"], .loc-badge[data-verdict="wrong"] { border-left-color: var(--red); background: #fdf1f0; }
+.loc-badge[data-verdict="lost"] strong, .loc-badge[data-verdict="wrong"] strong { color: var(--red); }
+.loc-metrics { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; color: var(--ink-muted); font-size: 12px; }
+.loc-metrics output { display: block; margin-top: 2px; color: var(--ink); font: 13px ui-monospace, monospace; }
+.loc-scan { color: var(--ink-muted); font: 11px ui-monospace, monospace; line-height: 1.5; }
+.loc-actions { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.reloc-flow-card .loc-actions { grid-template-columns: 1fr; }
+.init-pose-coords { color: var(--accent); font: 13px ui-monospace, monospace; }
+
+.auth-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 8px; align-items: end; }
+.save-actions { margin-top: 4px; }
+
+.point-list, .queue-list { display: flex; flex-direction: column; gap: 8px; overflow-y: auto; min-height: 0; }
+.point-row { display: grid; grid-template-columns: 26px minmax(0, 1fr) 30px 30px; align-items: center;
+  min-height: 46px; padding: 5px; border: 1px solid var(--line); border-radius: 14px; background: var(--canvas); }
+.point-row.selected { border-color: var(--accent); background: rgba(0,113,227,.06); }
+.point-index { display: grid; place-items: center; width: 22px; height: 22px; margin-left: 2px;
+  background: var(--accent); color: #fff; border-radius: 50%; font-size: 11px; font-weight: 800; }
+.point-copy { min-width: 0; cursor: pointer; }
+.point-copy strong, .point-copy span { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.point-copy strong { font-size: 13px; }
+.point-copy span { margin-top: 2px; color: var(--ink-muted); font: 11px ui-monospace, monospace; }
+.reorder { width: 28px; min-height: 28px; padding: 0; border: none; background: transparent; color: var(--ink-muted); }
+.reorder:hover { box-shadow: none; color: var(--accent); }
+.queue-row { display: grid; grid-template-columns: 24px minmax(0, 1fr); align-items: center; gap: 8px;
+  padding: 8px 10px; border: 1px solid var(--line); border-radius: 14px; background: var(--canvas); }
+.queue-index { display: grid; place-items: center; width: 22px; height: 22px; background: var(--amber);
+  color: #fff; border-radius: 50%; font-size: 11px; font-weight: 800; }
+.queue-copy { min-width: 0; }
+.queue-copy strong { display: block; font-size: 13px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.queue-copy span { color: var(--ink-muted); font-size: 11px; }
+.empty-note { padding: 16px; text-align: center; color: var(--ink-muted); font-size: 12px;
+  border: 1px dashed var(--line); border-radius: 14px; }
+.range-field output { float: right; color: var(--accent); }
+.range-field input { padding: 0; accent-color: var(--accent); }
+
+.statusbar { position: sticky; bottom: 0; z-index: 5; height: 40px; display: grid; grid-template-columns: 84px minmax(0, 1fr) auto auto auto;
+  align-items: center; gap: 16px; padding: 0 20px; background: var(--card); border-top: 1px solid var(--line);
+  color: var(--ink-muted); font-size: 12px; }
+.statusbar strong { overflow: hidden; color: var(--ink); font-weight: 500; text-overflow: ellipsis; white-space: nowrap; }
+#statusBadge { padding: 4px 10px; text-align: center; border: 1px solid var(--line); border-radius: 999px;
+  color: var(--ink-muted); background: var(--canvas); font-size: 12px; }
+#statusBadge[data-status="navigating"], #statusBadge[data-status="running"] { border-color: var(--green); color: var(--green); }
+#statusBadge[data-status="waiting"] { border-color: var(--amber); color: var(--amber); }
+#statusBadge[data-status="error"], #statusBadge[data-status="cancelled"] { border-color: var(--red); color: var(--red); }
+
+@media (max-width: 1100px) {
+  .map-card { min-height: 60vh; }
+  .statusbar { grid-template-columns: 76px minmax(0, 1fr) auto; }
+  #robotPosition, #targetPointDisplay { display: none; }
+}

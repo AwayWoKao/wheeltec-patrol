@@ -1,0 +1,193 @@
+# cbgl_ros2 - general parameters.
+#
+# The parameter names are CBGL's own, from
+# third_party/cbgl/cbgl/configuration_files/params_cbgl.yaml, and so are the
+# defaults. The values that differ from that file are marked CHANGED, with the
+# reason; the parameters that file does not have are marked NEW.
+
+/cbgl_node:
+  ros__parameters:
+
+    pkg_name: "CBGL"
+
+    # -------------------------------------------------------------------------
+    # reference frames (params_cbgl.yaml:1-6)
+    # -------------------------------------------------------------------------
+    fixed_frame_id: "map"
+    base_frame_id: "base_footprint"
+    odom_frame_id: "odom"
+
+    # CHANGED: false. CBGL's own default is true, but on this robot AMCL owns
+    # map -> odom; two publishers of one transform fight, and the loser's
+    # estimates are silently discarded. CBGL's answer reaches AMCL through
+    # output_pose_topic (/initialpose) instead, which is the intended handoff:
+    # CBGL finds the pose once, AMCL tracks it from there.
+    tf_broadcast: false
+
+    # -------------------------------------------------------------------------
+    # input topics (params_cbgl.yaml:8-10)
+    # -------------------------------------------------------------------------
+    map_topic: "/map"
+    scan_topic: "/relocalization/scan"
+
+    # -------------------------------------------------------------------------
+    # output topic (params_cbgl.yaml:12-13)
+    # -------------------------------------------------------------------------
+    output_pose_topic: "/initialpose"
+
+    # -------------------------------------------------------------------------
+    # NEW: the candidate report.
+    #
+    # After every successful search the node publishes one std_msgs/String on
+    # this topic carrying JSON: the winning pose, its CAER, and the ranked
+    # candidates and clusters behind it, so that a caller can judge how well
+    # separated the winner was. The schema is in tools/README-port.md.
+    #
+    # A private name, so it follows the node into whatever namespace it is
+    # launched in. In ROS 2 `~` expands to the node's *fully qualified name*,
+    # not to the namespace root: with this node in no namespace the default
+    # resolves to /cbgl_node/candidates, exactly as ~/execution_time does. Set
+    # an absolute name here (e.g. /candidates) to publish it somewhere fixed.
+    # -------------------------------------------------------------------------
+    candidates_topic: "~/candidates"
+
+    # -------------------------------------------------------------------------
+    # service (params_cbgl.yaml:15-16)
+    #
+    # A relative name, so it resolves inside the node's namespace: with the node
+    # in namespace /robot it is /robot/global_localization. CBGL's own service
+    # was /robot/cbgl_node/global_localization. The type is std_srvs/Trigger
+    # rather than CBGL's std_srvs/Empty, so that a refusal carries a reason.
+    # -------------------------------------------------------------------------
+    global_localisation_service_name: "global_localization"
+
+    # -------------------------------------------------------------------------
+    # Pose densities (params_cbgl.yaml:18-30)
+    #
+    # The product dl x da is how many pose hypotheses are dispersed per square
+    # metre of free space. Higher is more likely to succeed and slower.
+    #
+    # CHANGED: 30 and 64, not CBGL's 15 and 32. Measured on this robot's real
+    # map and a real scan (my_map_20260922 + realscan.json frame 0, see
+    # tools/README-port.md section 3):
+    #
+    #   dl 15 / da 32   0.71 m position error, but a 39 degree spread in yaw
+    #                   across three repeat calls on the same node, ~1.1 s
+    #   dl 30 / da 64   0.059 m position error, ~3.2 s
+    #
+    # Global relocalisation is a rare, deliberate operation: it is run once,
+    # when the robot does not know where it is, and the answer is handed to
+    # AMCL to track. There, 6 cm is worth two seconds, and an unstable yaw is
+    # not something AMCL can recover from on its own.
+    # -------------------------------------------------------------------------
+    dl: 30
+    da: 64
+    top_k_caers: 10
+    publish_pose_sets: true
+
+    # -------------------------------------------------------------------------
+    # Ray casting (params_cbgl.yaml:35-36)
+    #
+    # CHANGED: "vanilla" is not available in this port. It is the one map
+    # scanner that lives in the ROS-coupled occupancy_grid_utils, which is
+    # vendored here but not built; asking for it fails loudly rather than
+    # silently using something else. CBGL's own default is "ray_marching".
+    # -------------------------------------------------------------------------
+    map_scan_method: "ray_marching"
+
+    # -------------------------------------------------------------------------
+    # z axis points {upwards|downwards} (params_cbgl.yaml:38-39)
+    #
+    # Validated for the target robot against the recorded data: with "upwards"
+    # a ray cast from the known parked pose reproduces the recorded scan to a
+    # mean absolute range error of 0.69 m; with "downwards" the same pose gives
+    # 2.73 m. See tools/README-port.md.
+    # -------------------------------------------------------------------------
+    laser_z_orientation: "upwards"
+
+    # -------------------------------------------------------------------------
+    # Undersampling (params_cbgl.yaml:41-46)
+    # -------------------------------------------------------------------------
+    do_undersample_scan: true
+    undersample_rate: 1
+
+    # -------------------------------------------------------------------------
+    # Which matcher refines the survivors (params_cbgl.yaml:48-54)
+    #
+    # do_icp needs csm, which this port drops, so it must stay false; setting it
+    # true is refused.
+    #
+    # CHANGED: do_fsm is false. CBGL's own default is true, but on the target
+    # robot the FSM refinement is actively harmful, measured offline on the real
+    # map and a real scan (2026-10-15, ~/cbgl_ws, see
+    # log_entry_2026-10-15_backend_evaluation.md):
+    #
+    #   sift alone (do_fsm false)   0.059 m position error, 3.20 s
+    #   sift + FSM (do_fsm true)    1.3 - 7.2 m, yaw off by ~150 deg
+    #
+    # Every candidate the FSM "refined" got a 3-4x worse CAER (318 -> 1185) and
+    # was swung ~150 deg in yaw, so the final selection could only pick the least
+    # bad of a set of ruined candidates. The reason is a mismatch of design
+    # envelope, not a coding error here: fsm_core.h hard-codes a full-turn ray
+    # model (fsm_core.h:138,297), while this robot's lidar has ~131 deg of its
+    # declared 360 deg with no returns, and CBGL's interpolateRanges - which
+    # would fill those - does not trigger because the scan's minimum range
+    # (0.151 m) exceeds range_min (0.15 m) by one millimetre.
+    #
+    # With do_fsm false the CAER ranking itself is excellent and well separated:
+    # the true pose basin took the top four ranks with caer_final 269, 365, 460,
+    # 536 against 1346 for the best competing basin - a 5.0x margin. Re-enable
+    # do_fsm only after fixing the aperture handling (see PORT-NOTES.md, the
+    # section on the FSM's full-turn ray model).
+    # -------------------------------------------------------------------------
+    do_icp: false
+    do_fsm: false
+
+    # -------------------------------------------------------------------------
+    # Covariance of the published pose (cbgl.cpp:1020-1025)
+    # -------------------------------------------------------------------------
+    initial_cov_xx: 0.05
+    initial_cov_yy: 0.05
+    initial_cov_aa: 0.06854
+
+    # -------------------------------------------------------------------------
+    # NEW: reproducibility.
+    #
+    # 0 keeps CBGL's behaviour, where the hypothesis draw comes from drand48()
+    # seeded by the C library. Any other value pins it, which is what an offline
+    # comparison between two builds needs.
+    # -------------------------------------------------------------------------
+    rng_seed: 0
+
+    # -------------------------------------------------------------------------
+    # NEW: scan validation.
+    #
+    # CBGL sifts by rotating a panoramic map scan about the sensor heading, so a
+    # measurement whose declared coverage is not centred there cannot be matched
+    # this way. With require_centred_coverage true the node refuses such a scan
+    # and says so, rather than answering wrongly.
+    # -------------------------------------------------------------------------
+    require_centred_coverage: true
+    fov_centre_tolerance_rad: 0.01
+
+    # How close to a full turn the declared coverage must be for the FSM
+    # refinement, whose ray model is hard-coded to a full turn.
+    panoramic_tolerance_rad: 0.01
+
+    # -------------------------------------------------------------------------
+    # NEW: the cluster report. Two candidates are in the same cluster when their
+    # positions are within cluster_radius_m and their orientations within
+    # cluster_yaw_rad. Reporting only; nothing in the algorithm reads these.
+    # -------------------------------------------------------------------------
+    cluster_radius_m: 0.5
+    cluster_yaw_rad: 0.5235987755982988   # 30 degrees
+
+    # -------------------------------------------------------------------------
+    # NEW: subscription quality of service.
+    #
+    # A lidar driver usually publishes best_effort, and a best_effort
+    # subscription matches a reliable publisher too. "reliable" mirrors ROS 1
+    # and only matches a publisher that offers reliability.
+    # -------------------------------------------------------------------------
+    scan_qos_reliability: "best_effort"
+    scan_qos_depth: 1

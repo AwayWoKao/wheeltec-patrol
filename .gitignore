@@ -1,0 +1,27 @@
+# 只跟踪自己的包 + tools + maps；其余（厂商包、构建产物、杂物）全部忽略
+/*
+!/.gitignore
+!/README.md
+!/AGENTS.md
+!/src/
+/src/*
+!/src/cbgl_ros2/
+!/src/interfaces/
+!/src/my_laser_filter/
+!/src/turn_on_wheeltec_robot/
+!/src/wheeltec_mapping_bringup/
+!/src/wheeltec_patrol/
+!/src/wheeltec_robot_nav2/
+!/src/wheeltec_robot_slam/
+!/tools/
+!/maps/
+
+# 运行/构建产物
+__pycache__/
+*.pyc
+*.pyo
+.pytest_cache/
+*.egg-info/
+build/
+install/
+log/

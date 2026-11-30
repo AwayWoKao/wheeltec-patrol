@@ -1,0 +1,44 @@
+<?xml version="1.0"?>
+<package format="3">
+  <name>cbgl_ros2</name>
+  <version>0.1.0</version>
+  <description>
+    CBGL (IROS'24, "CBGL: Fast Monte Carlo Passive Global Localisation of 2D LIDAR
+    Sensor") ported to ROS 2 Jazzy: a one-shot global localisation search over a
+    2D occupancy grid, plus a ROS-free core and an offline harness for recorded
+    data.
+  </description>
+
+  <maintainer email="todo@example.com">cbgl_ros2 maintainers</maintainer>
+  <license file="LICENSE.MIT">MIT</license>
+
+  <url type="repository">https://github.com/li9i/cbgl</url>
+
+  <buildtool_depend>ament_cmake</buildtool_depend>
+  <buildtool_depend>pkg-config</buildtool_depend>
+  <buildtool_export_depend>pkg-config</buildtool_export_depend>
+
+  <depend>rclcpp</depend>
+  <depend>builtin_interfaces</depend>
+  <depend>sensor_msgs</depend>
+  <depend>std_msgs</depend>
+  <depend>geometry_msgs</depend>
+  <depend>nav_msgs</depend>
+  <depend>std_srvs</depend>
+  <depend>tf2</depend>
+  <depend>tf2_ros</depend>
+  <depend>tf2_geometry_msgs</depend>
+  <depend>eigen</depend>
+  <depend>cgal</depend>
+  <depend>libfftw3</depend>
+
+  <!-- Note: no csm. CBGL needs it only for the scan-to-map-scan matcher it uses
+       when the sensor's field of view is less than a full turn; this port runs
+       the sift alone by default (do_fsm false, see config/params_cbgl.yaml for
+       the measured reason) and the FSM path, when enabled, needs CGAL + FFTW3.
+       See PORT-NOTES.md. -->
+
+  <export>
+    <build_type>ament_cmake</build_type>
+  </export>
+</package>

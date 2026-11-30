@@ -1,0 +1,50 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#0d1114">
+  <title>建图实时预览</title>
+  <link rel="stylesheet" href="/bento.css">
+  <link rel="stylesheet" href="/mapping.css">
+</head>
+<body>
+  <header class="top">
+    <div class="title">
+      <span class="dot" id="modeDot"></span>
+      <strong id="modeText">建图中</strong>
+      <span id="statusText">等待地图…</span>
+    </div>
+    <div class="metrics">
+      <span>地图 <output id="mapSize">--</output></span>
+      <span>已建 <output id="freeRatio">--</output></span>
+      <span>位姿 <output id="poseText">--</output></span>
+    </div>
+    <div class="actions">
+      <button id="saveBtn" class="primary" type="button">保存地图</button>
+      <button id="stopBtn" class="danger" type="button">停止建图</button>
+      <a class="link" href="/admin">返回管理</a>
+    </div>
+  </header>
+  <main class="view">
+    <div class="controls-hint">u i o / j k l / m , . 八方向 · 松开即停（k 停）</div>
+    <canvas id="liveCanvas" width="600" height="400"></canvas>
+    <div id="hint" class="hint">等待建图数据…</div>
+  </main>
+  <div id="saveBar" class="save-bar hidden">
+    <label>地图名称<input id="namePrefix" value="地图" maxlength="30"></label>
+    <span id="fullName">--</span>
+    <label class="check"><input id="overwrite" type="checkbox"><span>覆盖同名</span></label>
+    <button id="confirmSave" class="primary" type="button">确认保存</button>
+    <button id="cancelSave" class="quiet" type="button">取消</button>
+  </div>
+  <div id="login" class="login hidden">
+    <div class="card">
+      <h2>需要管理员令牌</h2>
+      <input id="tokenInput" type="password" placeholder="令牌">
+      <button id="tokenSave" type="button">进入</button>
+    </div>
+  </div>
+  <script src="/mapping.js"></script>
+</body>
+</html>

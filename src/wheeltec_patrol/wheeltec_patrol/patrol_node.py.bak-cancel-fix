@@ -1,0 +1,627 @@
+import json
+import math
+import os
+import queue
+import threading
+import time
+from copy import deepcopy
+from dataclasses import dataclass, field
+
+import rclpy
+from rclpy.executors import ExternalShutdownException
+from action_msgs.msg import GoalStatus
+from ament_index_python.packages import get_package_share_directory
+from geometry_msgs.msg import PoseStamped, PoseWithCovarianceStamped
+from nav2_msgs.action import NavigateToPose
+from rclpy.action import ActionClient
+from rclpy.node import Node
+from rclpy.time import Time as RclTime
+from tf2_ros import Buffer as TfBuffer, TransformListener
+from tf2_ros import ExtrapolationException, LookupException
+
+from .map_store import MapStore, validate_mission
+from .stack_manager import StackManager
+from .map_saver import save_map_from_grid
+from .runtime import PatrolRuntime
+from .web_server import PatrolHttpServer, PatrolRequestHandler
+
+# RViz2-like initial pose covariance (6x6 row-major)
+_INITIAL_POSE_COVARIANCE = [
+    0.25, 0.0, 0.0, 0.0, 0.0, 0.0,
+    0.0, 0.25, 0.0, 0.0, 0.0, 0.0,
+    0.0, 0.0, 0.0, 0.0, 0.0, 0.0,
+    0.0, 0.0, 0.0, 0.0, 0.0, 0.0,
+    0.0, 0.0, 0.0, 0.0, 0.0, 0.0,
+    0.0, 0.0, 0.0, 0.0, 0.0, 0.06853891945200942,
+]
+
+def _normalize_yaw(yaw: float) -> float:
+    """Normalize yaw to [-pi, pi]."""
+    return math.atan2(math.sin(yaw), math.cos(yaw))
+
+
+def _amcl_status(last_monotonic: float | None, stale_seconds: float = 3.0):
+    """Pure function: compute pose-source status from monotonic time.
+
+    Returns (status: str, age_seconds: float | None).
+    Works for both AMCL (/amcl_pose) and slam_toolbox (map->base_footprint TF):
+    a source that has never published is 'disconnected', one whose last
+    update is older than stale_seconds is 'stale', otherwise 'online'.
+    """
+    if last_monotonic is None:
+        return 'disconnected', None
+    age = time.monotonic() - last_monotonic
+    status = 'stale' if age > stale_seconds else 'online'
+    return status, age
+
+
+@dataclass
+class QueuedCommand:
+    name: str
+    payload: object = None
+    completed: threading.Event = field(default_factory=threading.Event)
+    result: object = None
+    error: Exception = None
+
+
+class PatrolNode(Node):
+    def __init__(self):
+        super().__init__('wheeltec_patrol')
+        self.declare_parameter('maps_directory', '/home/gdut/ros2_ws/maps')
+        self.declare_parameter('mission_file', '')
+        self.declare_parameter('web_host', '127.0.0.1')
+        self.declare_parameter('web_port', 8080)
+        self.declare_parameter('navigate_action', 'navigate_to_pose')
+        self.declare_parameter('active_map_id', 'my_map')
+        self.declare_parameter('robot_radius_m', 0.22)
+        self.declare_parameter('enable_ble_goto', False)
+        # 'amcl' (default, /amcl_pose) or 'slam_toolbox' (map->base_footprint TF)
+        self.declare_parameter('localization_source', 'amcl')
+        # Only used when localization_source == 'amcl'
+        self.declare_parameter('pose_topic', '/amcl_pose')
+        # Stack orchestration: mapping/navigation units + watchdog
+        self.declare_parameter('stack_control', True)
+        self.declare_parameter('stack_watchdog', True)
+
+        maps_directory = self.get_parameter('maps_directory').value
+        mission_file = self.get_parameter('mission_file').value or None
+        web_host = str(self.get_parameter('web_host').value)
+        web_token = os.environ.get('WHEELTEC_PATROL_WEB_TOKEN', '')
+        if web_host not in {'127.0.0.1', 'localhost', '::1'} and len(web_token) < 16:
+            raise RuntimeError('web_token must contain at least 16 characters on LAN')
+
+        self.map_store = MapStore(maps_directory, mission_file)
+        self._active_map_id = str(self.get_parameter('active_map_id').value)
+        if self.map_store.get_map(self._active_map_id) is None:
+            raise RuntimeError(f'active_map_id {self._active_map_id!r} was not found')
+        self._robot_radius_m = float(self.get_parameter('robot_radius_m').value)
+        if not 0.0 <= self._robot_radius_m <= 2.0:
+            raise RuntimeError('robot_radius_m must be between 0 and 2')
+        self._runtime = PatrolRuntime()
+        self._stack_manager = None
+        if bool(self.get_parameter('stack_control').value):
+            self._stack_manager = StackManager(self.get_logger())
+        self._state_lock = threading.RLock()
+        self._commands = queue.Queue(maxsize=64)
+        self._robot_pose = None
+        self._nav2_available = False
+        self._snapshot_cache = {}
+        self._goal_handle = None
+        self._goal_handle_token = None
+        self._stopping = False
+        self._last_map_msg = None
+
+        self._localization_source = str(
+            self.get_parameter('localization_source').value).lower()
+        if self._localization_source not in {'amcl', 'slam_toolbox'}:
+            raise RuntimeError(
+                "localization_source must be 'amcl' or 'slam_toolbox'")
+        self._last_pose_monotonic = None  # time.monotonic() of last pose update
+
+        self._action_client = ActionClient(
+            self,
+            NavigateToPose,
+            self.get_parameter('navigate_action').value,
+        )
+        if self._localization_source == 'amcl':
+            self._pose_subscription = self.create_subscription(
+                PoseWithCovarianceStamped,
+                str(self.get_parameter('pose_topic').value),
+                self._pose_callback,
+                10,
+            )
+            self.get_logger().info(
+                'Localization source: amcl (subscribing '
+                f'{self.get_parameter("pose_topic").value})')
+        else:
+            # slam_toolbox localization publishes map->odom_combined TF and
+            # /pose (PoseWithCovarianceStamped). Robot pose is read from TF so
+            # the same code works no matter which backend provides the
+            # transform. /pose is only used as a heartbeat here.
+            self._pose_subscription = self.create_subscription(
+                PoseWithCovarianceStamped,
+                '/pose',
+                self._pose_callback,
+                10,
+            )
+            self._tf_buffer = TfBuffer()
+            self._tf_listener = TransformListener(self._tf_buffer, self)
+            self.get_logger().info(
+                'Localization source: slam_toolbox '
+                '(pose from TF map->base_footprint, heartbeat on /pose)')
+        self._initial_pose_pub = self.create_publisher(
+            PoseWithCovarianceStamped,
+            '/initialpose',
+            10,
+        )
+        # heartbeats for stack watchdog: /scan (sensors) and /map (slam)
+        from sensor_msgs.msg import LaserScan
+        from nav_msgs.msg import OccupancyGrid
+        self._scan_subscription = self.create_subscription(
+            LaserScan, '/scan', self._scan_heartbeat, 5)
+        self._map_subscription = self.create_subscription(
+            OccupancyGrid, '/map', self._map_heartbeat, 1)
+        self._timer = self.create_timer(0.1, self._tick)
+        self._refresh_snapshot()
+
+        web_directory = get_package_share_directory('wheeltec_patrol') + '/web'
+        address = (web_host, int(self.get_parameter('web_port').value))
+        self._http_server = PatrolHttpServer(
+            address,
+            PatrolRequestHandler,
+            self,
+            self.map_store,
+            web_directory,
+            token=web_token,
+        )
+        self._http_thread = threading.Thread(
+            target=self._http_server.serve_forever,
+            name='wheeltec-patrol-http',
+            daemon=True,
+        )
+        self._http_thread.start()
+        self.get_logger().info(
+            f'Patrol web server listening on http://{address[0]}:{address[1]}'
+        )
+
+        # Optional: BLE GATT goto (write point index via nRF Connect etc.)
+        self._ble_goto = None
+        if bool(self.get_parameter('enable_ble_goto').value):
+            from .ble_goto import BleGotoServer
+            self._ble_goto = BleGotoServer(
+                on_goto=self._ble_goto_handler,
+                logger=self.get_logger(),
+            )
+            self._ble_goto.start()
+            self.get_logger().info('BLE GOTO server started')
+
+    def destroy_node(self):
+        self._stopping = True
+        # Stop HTTP server first to prevent new requests
+        self._http_server.shutdown()
+        self._http_server.server_close()
+        # Stop BLE (closes D-Bus connection)
+        if self._ble_goto is not None:
+            self._ble_goto.stop()
+        # Finally call parent
+        super().destroy_node()
+
+    def _ble_goto_handler(self, point_index: int):
+        """BLE 收到停车点编号 → 通过 start_mission()（与 Web /api/mission/start
+        完全相同的入口）提交临时单点任务。
+
+        先到先得调度：若当前有任务在执行，则新任务加入队列等待，不打断
+        当前任务；/api/state 与 Web 页面实时显示任务队列。
+        """
+        self.get_logger().info(f'BLE goto point {point_index}')
+
+        saved = self.map_store.load_missions()
+        if not saved:
+            self.get_logger().error(
+                'BLE goto: no saved missions — 请先在 Web 界面添加停车点'
+                '并点击“保存路线”，BLE 导航从第一个保存的路线取点')
+            return
+        points = saved[0].get('points', [])
+        if not points:
+            self.get_logger().error(
+                'BLE goto: saved mission has no points — '
+                '请先在 Web 界面添加停车点并保存路线')
+            return
+        # 蓝牙编号从 1 开始，与 Web 界面显示的停车点编号一致：
+        # 发布 1 → 第 1 个停车点，发布 2 → 第 2 个停车点……
+        target = point_index - 1
+        if not 0 <= target < len(points):
+            self.get_logger().error(
+                f'BLE goto: point {point_index} out of range '
+                f'(已保存路线共 {len(points)} 个停车点，编号 1..{len(points)})')
+            return
+        point = dict(points[target])
+        mission = {
+            'id': f'ble-{point_index}-{int(time.time() * 1000)}',
+            'name': f'蓝牙任务-停车点{point_index}',
+            'map_id': self._active_map_id,
+            'repeat': 1,
+            'points': [point],
+        }
+        # 与 Web POST /api/mission/start 相同入口：validate_mission + runtime.start
+        try:
+            result = self.start_mission(mission)
+        except Exception as error:
+            self.get_logger().error(f'BLE goto: start_mission 失败: {error}')
+            return
+        if result and result.get('queued'):
+            self.get_logger().info(
+                f'BLE goto: 停车点 {point_index} 已加入队列，等待当前任务完成'
+                f' ({point.get("label") or point.get("name", "")})')
+        else:
+            self.get_logger().info(
+                f'BLE goto: 开始前往停车点 {point_index} '
+                f'({point.get("label") or point.get("name", "")})')
+
+    def log_http(self, message):
+        self.get_logger().debug(message)
+
+    def _pose_callback(self, message):
+        """Heartbeat for both AMCL (/amcl_pose) and slam_toolbox (/pose)."""
+        pose = message.pose.pose
+        quaternion = pose.orientation
+        yaw = math.atan2(
+            2.0 * (quaternion.w * quaternion.z + quaternion.x * quaternion.y),
+            1.0 - 2.0 * (quaternion.y ** 2 + quaternion.z ** 2),
+        )
+        now_sec = self.get_clock().now().nanoseconds / 1e9
+        mono_now = time.monotonic()
+        if self._stack_manager is not None:
+            self._stack_manager.touch_pose()
+        with self._state_lock:
+            self._last_pose_monotonic = mono_now
+            self._robot_pose = {
+                'x': pose.position.x,
+                'y': pose.position.y,
+                'yaw': yaw,
+                'updated_at': now_sec,
+            }
+        self._refresh_snapshot()
+
+    def _pose_from_tf(self):
+        """Look up robot pose from the map->base_footprint TF (slam_toolbox).
+
+        Returns (pose_dict | None, error_str | None).
+        """
+        try:
+            trans = self._tf_buffer.lookup_transform(
+                'map', 'base_footprint', RclTime())
+        except (LookupException, ExtrapolationException) as error:
+            return None, str(error)
+        q = trans.transform.rotation
+        yaw = math.atan2(
+            2.0 * (q.w * q.z + q.x * q.y),
+            1.0 - 2.0 * (q.y ** 2 + q.z ** 2),
+        )
+        return {
+            'x': trans.transform.translation.x,
+            'y': trans.transform.translation.y,
+            'yaw': yaw,
+            'updated_at': None,  # filled by caller from the node clock
+        }, None
+
+    def _refresh_snapshot(self):
+        snapshot = self._runtime.snapshot()
+        source = getattr(self, '_localization_source', 'amcl')
+        last_mono = getattr(
+            self, '_last_pose_monotonic', None)
+        if source == 'slam_toolbox' and getattr(self, '_tf_buffer', None) is not None:
+            pose, error = self._pose_from_tf()
+            with self._state_lock:
+                if pose is not None:
+                    pose['updated_at'] = self.get_clock().now().nanoseconds / 1e9
+                    self._last_pose_monotonic = time.monotonic()
+                    self._robot_pose = pose
+                tf_status, tf_age = _amcl_status(self._last_pose_monotonic)
+                snapshot['robot_pose'] = deepcopy(self._robot_pose)
+                snapshot['nav2_available'] = self._nav2_available
+                # keep the legacy 'amcl' key so the web UI keeps working
+                snapshot['amcl'] = {
+                    'status': tf_status,
+                    'age_seconds': tf_age,
+                    'source': 'slam_toolbox',
+                    'error': error,
+                }
+                self._snapshot_cache = snapshot
+            return
+        with self._state_lock:
+            snapshot['robot_pose'] = deepcopy(self._robot_pose)
+            snapshot['nav2_available'] = self._nav2_available
+            # AMCL three-state status using monotonic clock
+            amcl_status, amcl_age = _amcl_status(
+                last_mono if last_mono is not None
+                else getattr(self, '_last_amcl_monotonic', None))
+            snapshot['amcl'] = {
+                'status': amcl_status,
+                'age_seconds': amcl_age,
+                'source': 'amcl',
+            }
+            self._snapshot_cache = snapshot
+
+    def snapshot(self):
+        with self._state_lock:
+            return deepcopy(self._snapshot_cache)
+
+    def _scan_heartbeat(self, _message):
+        if self._stack_manager is not None:
+            self._stack_manager.touch_scan()
+
+    def _map_heartbeat(self, _message):
+        with self._state_lock:
+            self._last_map_msg = _message
+        if self._stack_manager is not None:
+            self._stack_manager.touch_map()
+
+    def stack_start(self, payload):
+        if self._stack_manager is None:
+            raise RuntimeError('stack control disabled')
+        payload = payload or {}
+        mode = payload.get('mode')
+        map_id = payload.get('map')
+        result = self._stack_manager.start(mode, map_id)
+        self._refresh_snapshot()
+        return result
+
+    def stack_stop(self, _payload=None):
+        if self._stack_manager is None:
+            raise RuntimeError('stack control disabled')
+        result = self._stack_manager.stop()
+        self._refresh_snapshot()
+        return result
+
+    def stack_status(self, _payload=None):
+        if self._stack_manager is None:
+            return {'mode': 'disabled'}
+        return self._stack_manager.status()
+    def save_map(self, payload):
+        payload = payload or {}
+        name = str(payload.get('name', '')).strip()
+        if not name or '/' in name or '..' in name or ' ' in name:
+            raise ValueError('invalid map name')
+        name = name[:40]
+        with self._state_lock:
+            map_msg = getattr(self, '_last_map_msg', None)
+        if map_msg is None:
+            raise RuntimeError('no map received yet (start mapping first)')
+        if (self.map_store.get_map(name) is not None
+                and not payload.get('overwrite')):
+            raise ValueError('map exists; confirm overwrite')
+        result = save_map_from_grid(self, map_msg, name)
+        self.get_logger().info('saved map ' + name)
+        return result
+
+    def _submit_command(self, name, payload=None, timeout=3.0):
+        if self._stopping:
+            raise RuntimeError('Patrol service is stopping')
+        command = QueuedCommand(name=name, payload=payload)
+        try:
+            self._commands.put(command, timeout=0.2)
+        except queue.Full as error:
+            raise RuntimeError('Patrol command queue is full') from error
+        if not command.completed.wait(timeout):
+            raise RuntimeError('Patrol command timed out')
+        if command.error is not None:
+            raise command.error
+        return command.result
+
+    def start_mission(self, payload):
+        return self._submit_command('start', payload)
+
+    def pause_mission(self, _payload=None):
+        return self._submit_command('pause')
+
+    def resume_mission(self, _payload=None):
+        return self._submit_command('resume')
+
+    def skip_point(self, _payload=None):
+        return self._submit_command('skip')
+
+    def cancel_mission(self, _payload=None):
+        return self._submit_command('cancel')
+
+    def set_initial_pose(self, payload):
+        return self._submit_command('set_initial_pose', payload)
+
+
+    def _tick(self):
+        if self._stack_manager is not None:
+            self._stack_manager.watchdog()
+        self._nav2_available = self._action_client.server_is_ready()
+        for _ in range(16):
+            try:
+                command = self._commands.get_nowait()
+            except queue.Empty:
+                break
+            try:
+                command.result = self._execute_command(command.name, command.payload)
+            except Exception as error:
+                command.error = error
+            finally:
+                command.completed.set()
+        self._runtime.tick()
+        if self._runtime.ready_for_goal():
+            if self._nav2_available:
+                self._send_next_goal()
+            else:
+                self._runtime._touch(message='等待 Nav2 navigate_to_pose 服务')
+        self._refresh_snapshot()
+
+    def _execute_command(self, name, payload):
+        if name == 'start':
+            mission = validate_mission(
+                payload,
+                self.map_store,
+                clearance_m=self._robot_radius_m,
+            )
+            if mission['map_id'] != self._active_map_id:
+                raise ValueError(
+                    f'Mission map {mission["map_id"]!r} does not match active map '
+                    f'{self._active_map_id!r}'
+                )
+            result = self._runtime.start(mission)
+            return {'mission': mission, 'queued': result == 'queued'}
+        if name == 'pause':
+            should_cancel = self._runtime.pause()
+        elif name == 'resume':
+            self._runtime.resume()
+            should_cancel = False
+        elif name == 'skip':
+            should_cancel = self._runtime.skip()
+        elif name == 'cancel':
+            should_cancel = self._runtime.cancel()
+        elif name == 'set_initial_pose':
+            return self._execute_initial_pose(payload)
+        else:
+            raise ValueError('Unsupported patrol command')
+        if should_cancel:
+            self._cancel_goal(self._runtime.goal_token)
+        return None
+
+    def _execute_initial_pose(self, payload):
+        """Validate and publish an initial pose estimate (2D Pose Estimate).
+
+        Works for both backends: AMCL re-localizes around the given pose,
+        slam_toolbox localizes the new scan against the serialized graph.
+        """
+        if not isinstance(payload, dict):
+            raise ValueError('Payload must be a JSON object')
+        x = payload.get('x')
+        y = payload.get('y')
+        yaw = payload.get('yaw')
+        for name, value in [('x', x), ('y', y), ('yaw', yaw)]:
+            if isinstance(value, bool) or not isinstance(value, (int, float)):
+                raise ValueError(f'{name} must be a number')
+            if not math.isfinite(value):
+                raise ValueError(f'{name} must be finite')
+        yaw = _normalize_yaw(float(yaw))
+        msg = PoseWithCovarianceStamped()
+        msg.header.frame_id = 'map'
+        msg.header.stamp = self.get_clock().now().to_msg()
+        msg.pose.pose.position.x = float(x)
+        msg.pose.pose.position.y = float(y)
+        msg.pose.pose.orientation.z = math.sin(yaw / 2.0)
+        msg.pose.pose.orientation.w = math.cos(yaw / 2.0)
+        msg.pose.covariance = _INITIAL_POSE_COVARIANCE
+        self._initial_pose_pub.publish(msg)
+        source = getattr(self, '_localization_source', 'amcl')
+        hint = ''
+        if source == 'slam_toolbox':
+            hint = ' (slam_toolbox: 请确认车位姿与序列化地图内大致位置一致)'
+        self.get_logger().info(
+            f'Published initialpose x={x:.3f} y={y:.3f} yaw={yaw:.3f}{hint}'
+        )
+        return {'x': float(x), 'y': float(y), 'yaw': yaw}
+
+    def _send_next_goal(self):
+        token, point = self._runtime.begin_goal()
+        goal = NavigateToPose.Goal()
+        goal.pose = PoseStamped()
+        goal.pose.header.frame_id = 'map'
+        goal.pose.header.stamp = self.get_clock().now().to_msg()
+        goal.pose.pose.position.x = point['x']
+        goal.pose.pose.position.y = point['y']
+        goal.pose.pose.orientation.z = math.sin(point['yaw'] / 2.0)
+        goal.pose.pose.orientation.w = math.cos(point['yaw'] / 2.0)
+        future = self._action_client.send_goal_async(
+            goal,
+            feedback_callback=lambda message, value=token: self._feedback_callback(
+                value, message
+            ),
+        )
+        future.add_done_callback(
+            lambda completed, value=token: self._goal_response_callback(value, completed)
+        )
+
+    def _feedback_callback(self, token, feedback_message):
+        if token != self._runtime.goal_token or self._runtime.status != 'navigating':
+            return
+        distance = getattr(feedback_message.feedback, 'distance_remaining', None)
+        if distance is not None and math.isfinite(distance):
+            self._runtime._touch(message=f'导航中，剩余 {distance:.2f} m')
+            self._refresh_snapshot()
+
+    def _goal_response_callback(self, token, future):
+        try:
+            goal_handle = future.result()
+        except Exception as error:
+            self._runtime.goal_response_error(token, error)
+            self._refresh_snapshot()
+            return
+        decision = self._runtime.goal_response(token, goal_handle.accepted)
+        if decision['track_result']:
+            result_future = goal_handle.get_result_async()
+            result_future.add_done_callback(
+                lambda completed, value=token, handle=goal_handle:
+                self._result_callback(value, handle, completed)
+            )
+        if not decision['stale'] and goal_handle.accepted:
+            self._goal_handle = goal_handle
+            self._goal_handle_token = token
+        if decision['cancel_goal']:
+            self._cancel_specific_goal(token, goal_handle)
+        self._refresh_snapshot()
+
+    def _cancel_goal(self, token):
+        if token is None:
+            return
+        if self._goal_handle is not None and self._goal_handle_token == token:
+            self._cancel_specific_goal(token, self._goal_handle)
+
+    def _cancel_specific_goal(self, token, goal_handle):
+        try:
+            future = goal_handle.cancel_goal_async()
+            future.add_done_callback(
+                lambda completed, value=token: self._cancel_response_callback(
+                    value, completed
+                )
+            )
+        except Exception as error:
+            self._runtime.cancel_request_failed(token, error)
+
+    def _cancel_response_callback(self, token, future):
+        try:
+            response = future.result()
+            if token == self._runtime.goal_token and not response.goals_canceling:
+                self._runtime.cancel_request_failed(token, 'Nav2 rejected cancellation')
+        except Exception as error:
+            self._runtime.cancel_request_failed(token, error)
+        self._refresh_snapshot()
+
+    def _result_callback(self, token, goal_handle, future):
+        if self._goal_handle is goal_handle and self._goal_handle_token == token:
+            self._goal_handle = None
+            self._goal_handle_token = None
+        try:
+            wrapped = future.result()
+            self._runtime.goal_result(
+                token,
+                wrapped.status == GoalStatus.STATUS_SUCCEEDED,
+                wrapped.status,
+            )
+        except Exception as error:
+            self._runtime.goal_result_error(token, error)
+        self._refresh_snapshot()
+
+
+def main(args=None):
+    rclpy.init(args=args)
+    node = PatrolNode()
+    try:
+        rclpy.spin(node)
+    except (KeyboardInterrupt, ExternalShutdownException):
+        pass  # Ctrl+C or systemd stop: graceful teardown below
+    finally:
+        node.destroy_node()
+        try:
+            rclpy.shutdown()
+        except Exception:
+            pass  # context already shut down (external SIGTERM path)
+
+
+if __name__ == '__main__':
+    main()

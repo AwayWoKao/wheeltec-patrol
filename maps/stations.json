@@ -1,0 +1,26 @@
+{
+  "version": 1,
+  "stations": [
+    {
+      "id": "station-1790594245503",
+      "name": "装配一线",
+      "username": "oKaShi",
+      "password_hash": "pbkdf2_sha256$120000$sXAtHSR/aO3aZGic1IHYOA==$1pQk6wTjHBy+YuI37VixowbzhYZPBFyYE9cjS3fT/+k=",
+      "mode": "auto",
+      "threshold": 20,
+      "cooldown_seconds": 30,
+      "point_ids": [
+        "point-1790067079398-354"
+      ],
+      "items": [
+        {
+          "id": "item-1790594296446",
+          "name": "材料",
+          "count": 0,
+          "threshold": 10,
+          "point_id": ""
+        }
+      ]
+    }
+  ]
+}

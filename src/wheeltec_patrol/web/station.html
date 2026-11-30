@@ -1,0 +1,82 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#111416">
+  <title>工位叫车终端</title>
+  <link rel="stylesheet" href="/bento.css">
+  <link rel="stylesheet" href="/station.css">
+</head>
+<body>
+  <!-- 未登录：只显示登录卡片 -->
+  <div id="loginView" class="login-view">
+    <form id="loginForm" class="login-card" autocomplete="on">
+      <span class="brand-mark">WT</span>
+      <h1>工位叫车终端</h1>
+      <p class="hint">请使用本工位的账号登录，登录后只能看到本工位的数据。</p>
+      <label class="field">工位账号
+        <input id="loginUser" name="username" autocomplete="username"
+               autocapitalize="off" spellcheck="false" required>
+      </label>
+      <label class="field">密码
+        <input id="loginPass" name="password" type="password"
+               autocomplete="current-password" required>
+      </label>
+      <button id="loginButton" type="submit" class="primary big">登录</button>
+      <p id="loginError" class="error" role="alert"></p>
+      <a class="admin-entry" href="/admin">管理员入口 →</a>
+    </form>
+  </div>
+
+  <!-- 已登录：工位面板 -->
+  <div id="mainView" class="main-view hidden">
+    <header class="station-bar">
+      <div class="who">
+        <strong id="stationName">--</strong>
+        <span id="stationPoints">--</span>
+      </div>
+      <button id="logoutButton" class="quiet" type="button">退出</button>
+    </header>
+
+    <section id="banner" class="banner" data-phase="idle">
+      <div class="banner-text">
+        <strong id="bannerTitle">空闲</strong>
+        <span id="bannerDetail">--</span>
+      </div>
+      <button id="ackButton" type="button" class="primary big hidden">已完成</button>
+    </section>
+
+    <section id="sharedNotice" class="notice hidden"></section>
+
+    <section class="mode-row">
+      <div class="segmented" role="group" aria-label="叫车模式">
+        <button type="button" data-mode="manual">手动确认</button>
+        <button type="button" data-mode="auto">自动叫车</button>
+      </div>
+      <p id="modeHint" class="mode-hint"></p>
+    </section>
+
+    <section id="itemList" class="items"></section>
+
+    <section class="actions">
+      <button id="requestButton" type="button" class="primary big">呼叫小车</button>
+      <div class="action-row">
+        <button id="cancelButton" type="button" class="quiet hidden">撤回请求</button>
+        <button id="resetButton" type="button" class="quiet">计数清零</button>
+      </div>
+    </section>
+
+    <footer class="foot">
+      <span id="connectionText">正在连接</span>
+      <span class="foot-right">
+        <span id="serverTime"></span>
+        <a href="/admin">管理员入口</a>
+      </span>
+    </footer>
+  </div>
+
+  <div id="toast" role="status"></div>
+  <script src="/station.js"></script>
+</body>
+</html>

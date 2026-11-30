@@ -1,0 +1,7 @@
+scan_filter_chain:
+  # 斑点滤波：移除孤立的飞点噪点
+  - name: speckle_filter
+    type: laser_filters/LaserScanSpeckleFilter
+    params:
+      window: 2                 # 检查左右各2个点（共5个点）
+      range_filter: 0.1         # 距离差阈值（米），大于此值视为孤立点

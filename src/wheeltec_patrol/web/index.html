@@ -1,0 +1,204 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>小车巡逻控制台</title>
+  <link rel="stylesheet" href="/bento.css">
+  <link rel="stylesheet" href="/admin.css">
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand"><span class="brand-mark">WT</span>
+      <div><strong>小车巡逻控制台</strong><span>Nav2 waypoint operations</span></div></div>
+    <div class="status-pills">
+      <span class="pill"><i id="connectionDot" class="dot"></i><span id="connectionText">正在连接</span></span>
+      <span class="pill"><i id="amclDot" class="dot"></i><span id="amclText">AMCL--</span></span>
+      <span class="pill loc-status" id="locStatus" data-verdict="unknown"><i id="locDot" class="dot"></i><span id="locText">定位--</span></span>
+    </div>
+    <nav class="topnav"><a href="/settings" class="quiet-link">设置 ⚙</a></nav>
+  </header>
+
+  <main class="bento admin-grid">
+    <section class="card span3 map-card">
+      <div class="card-head">
+        <div class="card-title">地图</div>
+        <div class="map-tools">
+          <select id="mapSelect"></select>
+          <button id="displayToggle" class="icon-button" title="原始/美化地图">◐</button>
+          <button id="fitButton" class="icon-button" title="适配地图">⌗</button>
+        </div>
+      </div>
+      <div id="mapViewport" class="map-viewport">
+        <canvas id="mapCanvas" width="452" height="226"></canvas>
+        <div id="mapEmpty" class="map-empty">正在加载地图...</div>
+      </div>
+      <div class="map-footer">
+        <span id="mapMeta">--</span>
+        <span id="addPointHint">点击空白处添加停车点，拖动标记调整位置</span>
+        <span id="initPoseHint" class="hidden">点击确定位置，拖动调整朝向</span>
+        <output id="cursorPosition">x -- / y --</output>
+      </div>
+    </section>
+
+    <aside class="card span1 stack-card tile-6">
+      <div class="card-head"><div class="card-title">栈控制</div>
+        <small class="card-sub" id="stackModeBadge">待机</small></div>
+      <div class="stack-health">
+        <span><i id="stackScanDot" class="dot"></i>扫描 <output id="stackScanAge">--</output></span>
+        <span><i id="stackPoseDot" class="dot"></i>定位 <output id="stackPoseAge">--</output></span>
+        <span><i id="stackMapDot" class="dot"></i>地图 <output id="stackMapAge">--</output></span>
+      </div>
+      <div class="stack-meta"><span>重启 <output id="stackRestartCount">0</output> 次</span><span>地图 <output id="stackActiveMap">--</output></span></div>
+      <p class="card-note" id="stackMessage">节点由 systemd 保活，互斥启动，假活自动重启</p>
+      <div class="btn-row cols3">
+        <button type="button" id="stackMappingBtn" class="primary-button">建图</button>
+        <button type="button" id="stackNavBtn" class="primary-button">导航</button>
+        <button type="button" id="stackStopBtn" class="danger-button">停止</button>
+      </div>
+      <div class="save-map-area hidden" id="saveMapArea">
+        <label class="field">地图名称<input id="mapNameInput" maxlength="40" placeholder="如 客厅"></label>
+        <div class="save-map-preview">将保存为 <strong id="mapFullName">未命名</strong></div>
+        <div class="save-map-actions">
+          <button id="mapSaveButton" class="primary-button" disabled>保存地图</button>
+          <label class="check"><input id="mapOverwrite" type="checkbox"><span>覆盖</span></label>
+        </div>
+      </div>
+    </aside>
+
+    <section class="card span2 map-mode-card">
+      <div class="card-head"><div class="card-title">地图工具</div></div>
+      <div class="mode-switch">
+        <button type="button" data-map-mode="waypoint" class="active">巡逻点</button>
+        <button type="button" data-map-mode="initial_pose">初始位姿</button>
+      </div>
+      <p class="card-note">初始位姿用于导航栈重启后手动给 AMCL 一个起点。</p>
+    </section>
+
+    <section class="card span2 special-quick-card tile-3">
+      <div class="card-head"><div class="card-title">特殊点</div>
+        <small class="card-sub" id="specialState">未设置</small></div>
+      <div class="btn-row cols2">
+        <button type="button" id="gotoUnloadBtn" class="primary-button">去卸货点</button>
+        <button type="button" id="gotoStartBtn" class="primary-button">回初始点</button>
+      </div>
+      <p class="card-note">设置 / 清除初始点、卸货点在 <a href="/settings">设置页</a> 完成。</p>
+    </section>
+
+    <section class="card span2 localization-card">
+      <div class="card-head"><div class="card-title">定位体检</div>
+        <small class="card-sub" id="locAge">--</small></div>
+      <div id="locBadge" class="loc-badge" data-verdict="unknown">
+        <strong id="locLabel">定位未知</strong><span id="locDetail">等待激光或位姿数据</span></div>
+      <div class="loc-metrics">
+        <span>端点离障碍中位距离 <output id="locScore">--</output></span>
+        <span>命中 / 有效 <output id="locHits">--</output></span>
+      </div>
+      <div class="loc-scan" id="locScan">激光几何 --</div>
+      <div class="loc-actions">
+        <button id="relocalizeButton" class="primary-button">全局重定位</button>
+        <button id="nomotionButton" class="secondary-button">强制更新</button>
+      </div>
+      <p class="card-note" id="locHint">独立于 AMCL 的外部校验：把激光打到地图上看是否吻合。</p>
+    </section>
+
+    <section class="card span2 reloc-flow-card tile-2">
+      <div class="card-head"><div class="card-title">全局重定位流程</div>
+        <small class="card-sub" id="relocState">空闲</small></div>
+      <div class="loc-scan" id="relocDetail">整圈 → 搜索 → 判唯一性 → 探索 → 交接 → 体检复核</div>
+      <div class="loc-metrics">
+        <span>已转 <output id="relocRotation">--</output></span>
+        <span>搜索 / 探索 <output id="relocCounts">--</output></span>
+        <span>分离度 <output id="relocMargin">--</output></span>
+      </div>
+      <div class="loc-actions">
+        <button id="relocStartButton" class="primary-button">开始全局重定位（会动车）</button>
+        <button id="relocAbortButton" class="secondary-button">中止并停车</button>
+      </div>
+      <p class="card-note" id="relocHint">整圈旋转会让小车原地转一圈并累积激光，随后由搜索后端给出位姿，经体检复核后才交接给 AMCL。</p>
+    </section>
+
+    <section id="initPoseBar" class="card span2 init-pose-section hidden tile-1">
+      <div class="card-head"><div class="card-title">设置初始位姿</div></div>
+      <p class="card-note">点击地图确定位置，拖动确定朝向</p>
+      <output id="initPoseCoords" class="init-pose-coords">尚未选择</output>
+      <div class="btn-row cols2">
+        <button id="initPoseSend" class="primary-button" disabled>发送初始位姿</button>
+        <button id="initPoseCancel" class="secondary-button" disabled>取消</button>
+      </div>
+    </section>
+
+    <section class="card span1 route-card">
+      <div class="card-head"><div class="card-title">巡逻路线</div>
+        <small class="card-sub" id="pointCount">0 个停车点</small></div>
+      <div id="httpAuth" class="auth-row">
+        <label class="field">控制令牌<input id="authToken" type="password" autocomplete="off" placeholder="输入令牌"></label>
+        <button id="authButton" type="button">连接</button>
+      </div>
+      <label class="field">路线名称<input id="routeName" value="日常巡逻"></label>
+      <div class="repeat-row">
+        <label class="field">循环次数<input id="repeatCount" type="number" min="1" max="10000" value="1"></label>
+        <label class="check"><input id="repeatForever" type="checkbox"><span>无限循环</span></label>
+      </div>
+      <div class="save-actions btn-row cols2">
+        <button id="saveButton">保存路线</button>
+        <select id="savedRoutes"><option value="">载入路线...</option></select>
+      </div>
+    </section>
+
+    <section class="card span1 queue-card tile-4">
+      <div class="card-head"><div class="card-title">任务队列</div>
+        <small class="card-sub" id="queueCount">0 个等待任务</small></div>
+      <div id="queueList" class="queue-list"></div>
+      <div id="queueEmpty" class="empty-note">队列为空，无等待任务</div>
+    </section>
+
+    <section class="card span2 points-card">
+      <div class="card-head"><div class="card-title">停车点队列</div>
+        <button id="clearButton" class="quiet-button">清空</button></div>
+      <div id="pointList" class="point-list"></div>
+      <div id="pointEmpty" class="empty-note">在地图上点击以添加第一个停车点</div>
+    </section>
+
+    <section id="pointEditor" class="card span2 editor-section hidden tile-1">
+      <div class="card-head"><div class="card-title">停车点设置</div>
+        <button id="deleteButton" class="danger-icon" title="删除停车点">×</button></div>
+      <label class="field">编号<input id="pointName" maxlength="80" readonly title="停车点编号固定，不可修改（蓝牙发布该编号触发导航）"></label>
+      <label class="field">自定义名称<input id="pointLabel" maxlength="80" placeholder="可选，默认为空不显示"></label>
+      <div class="coordinate-grid">
+        <label class="field">X / m<input id="pointX" type="number" step="0.01"></label>
+        <label class="field">Y / m<input id="pointY" type="number" step="0.01"></label>
+      </div>
+      <label class="field range-field">到达朝向 <output id="yawOutput">0°</output><input id="pointYaw" type="range" min="-180" max="180" value="0"></label>
+      <label class="field">停留时间 / 秒<input id="pointWait" type="number" min="0" max="86400" step="1" value="10"></label>
+    </section>
+
+    <section class="card span2 command-card tile-3">
+      <div class="card-head"><div class="card-title">任务控制</div></div>
+      <div class="btn-row cols2">
+        <button id="startButton" class="primary-button">开始巡逻</button>
+        <button id="pauseButton" class="secondary-button">暂停</button>
+        <button id="skipButton">跳过当前点</button>
+        <button id="cancelButton" class="danger-button">取消任务</button>
+      </div>
+    </section>
+  </main>
+
+  <footer class="statusbar">
+    <span id="statusBadge" data-status="idle">空闲</span>
+    <strong id="statusMessage">等待任务</strong>
+    <span id="progressText">0 / 0</span>
+    <span id="targetPointDisplay">--</span>
+    <span id="robotPosition">小车位置 --</span>
+  </footer>
+  <div id="modalOverlay" class="modal-overlay hidden">
+    <div class="modal" role="dialog" aria-modal="true">
+      <div class="modal-title" id="modalTitle"></div>
+      <p class="modal-message" id="modalMessage"></p>
+      <div class="modal-actions" id="modalActions"></div>
+    </div>
+  </div>
+  <div id="toast" role="status"></div>
+  <script src="/app.js"></script>
+</body>
+</html>

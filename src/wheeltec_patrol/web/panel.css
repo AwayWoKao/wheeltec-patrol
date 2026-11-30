@@ -1,0 +1,62 @@
+/* 触屏面板（基于 bento.css 设计系统） */
+body { background: var(--canvas); }
+.layout { display: grid; grid-template-columns: 34% 1fr; height: 100vh; gap: var(--gap); padding: var(--gap); }
+.map-side { display: flex; flex-direction: column; gap: 10px; min-width: 0; padding: 16px;
+  background: var(--card); border: 1px solid var(--line); border-radius: var(--card-radius); box-shadow: var(--shadow); }
+.map-head { display: flex; justify-content: space-between; color: var(--ink-muted); font-size: 14px; letter-spacing: .04em; }
+.map-wrap { position: relative; flex: 1; display: grid; place-items: center; min-height: 0; }
+#panelMap { border: 1px solid var(--line); border-radius: 14px; background: #fff; box-shadow: var(--shadow); }
+.map-hint { position: absolute; bottom: 18px; color: var(--ink-muted); font-size: 13px; }
+.map-hint.hidden { display: none; }
+.control-side { display: flex; flex-direction: column; padding: 22px; gap: 18px; position: relative;
+  background: var(--card); border: 1px solid var(--line); border-radius: var(--card-radius); box-shadow: var(--shadow); }
+.target-card { background: var(--tile-4); border: 1px solid #f0dcb8; border-radius: var(--card-radius); padding: 22px 26px; }
+.eyebrow { color: var(--ink-muted); font-size: 15px; letter-spacing: .12em; }
+.target-card h1 { margin: 8px 0 6px; font-size: 56px; line-height: 1.1; color: var(--amber); }
+.target-card p { margin: 0; color: var(--ink-muted); font-size: 17px; }
+.button-row { display: grid; grid-template-columns: 1.4fr 1fr; gap: 14px; }
+.detour { border: 0; border-radius: var(--card-radius); padding: 20px; font-size: 22px; font-weight: 700;
+  color: #fff; background: var(--accent); box-shadow: var(--shadow); }
+.detour.home { background: var(--green); }
+.detour:active { transform: translateY(2px); }
+.detour:disabled { filter: grayscale(.7) brightness(.85); box-shadow: none; }
+.manual { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 14px; }
+.pad { display: grid; grid-template-columns: repeat(3, 118px); grid-auto-rows: 104px; gap: 12px; }
+.pad button { border: 1px solid var(--line); border-radius: 16px; background: var(--canvas);
+  color: var(--ink); font-size: 34px; touch-action: none; user-select: none; box-shadow: var(--shadow); }
+.pad button.stop { color: var(--red); }
+.pad button.stop.paused { color: #2e9e5b; border-color: #2e9e5b; animation: pad-pulse 1.6s ease-in-out infinite; }
+@keyframes pad-pulse {
+  0%, 100% { box-shadow: 0 0 0 0 rgba(46,158,91,.35); }
+  50% { box-shadow: 0 0 0 12px rgba(46,158,91,0); }
+}
+.pad button:active { background: rgba(0,113,227,.08); border-color: var(--accent); }
+.pad button:disabled { opacity: .3; box-shadow: none; }
+.hint { margin: 0; color: var(--ink-muted); font-size: 15px; }
+.panel-foot { display: flex; justify-content: space-between; align-items: center; color: var(--ink-muted); font-size: 14px; }
+.quiet { background: transparent; border: 1px solid var(--line); color: var(--ink-muted); border-radius: 12px;
+  padding: 8px 14px; font-size: 13px; }
+.complete-layer { position: absolute; inset: 0; background: rgba(245,245,247,.96); border-radius: var(--card-radius);
+  display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 18px; }
+.complete-layer.hidden { display: none; }
+.arrived { color: var(--green); letter-spacing: .2em; font-size: 20px; }
+.complete-layer h2 { margin: 0; font-size: 64px; color: var(--ink); }
+.complete { margin-top: 12px; border: 0; border-radius: 24px; padding: 30px 110px; font-size: 40px;
+  font-weight: 800; color: #fff; background: var(--green); box-shadow: var(--shadow-strong); }
+.complete:active { transform: translateY(2px); }
+.login-layer { position: fixed; inset: 0; background: var(--canvas); display: grid; place-items: center; z-index: 50; }
+.login-layer.hidden { display: none; }
+.login-card { display: flex; flex-direction: column; gap: 16px; background: var(--card); border: 1px solid var(--line);
+  border-radius: var(--card-radius); padding: 34px; width: min(440px, 86vw); text-align: center; box-shadow: var(--shadow); }
+.login-card h2 { margin: 0; font-size: 32px; color: var(--accent); }
+.login-card p { margin: 0; color: var(--ink-muted); }
+.login-card input { padding: 18px; font-size: 30px; text-align: center; letter-spacing: .3em;
+  border-radius: 14px; border: 1px solid var(--line); background: var(--canvas); color: var(--ink); }
+.login-card button { padding: 18px; font-size: 24px; border: 0; border-radius: 14px;
+  background: var(--accent); color: #fff; font-weight: 700; }
+.login-error { min-height: 20px; color: var(--red); font-size: 14px; }
+@media (max-width: 900px) {
+  .layout { grid-template-columns: 1fr; grid-template-rows: 42vh 1fr; }
+  .target-card h1 { font-size: 40px; }
+  .pad { grid-template-columns: repeat(3, 86px); grid-auto-rows: 76px; }
+}

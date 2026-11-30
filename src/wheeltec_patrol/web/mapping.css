@@ -1,0 +1,37 @@
+/* 建图实时预览（基于 bento.css） */
+.top { display: flex; align-items: center; gap: 24px; padding: 16px 24px; background: var(--card);
+  border-bottom: 1px solid var(--line); flex-wrap: wrap; }
+.title { display: flex; align-items: center; gap: 12px; font-size: 20px; }
+.title .dot { width: 14px; height: 14px; border-radius: 50%; background: var(--green); box-shadow: 0 0 0 4px rgba(48,164,108,.16); }
+.title .dot.idle { background: var(--amber); box-shadow: 0 0 0 4px rgba(217,131,36,.16); }
+#statusText { color: var(--ink-muted); font-size: 15px; }
+.metrics { display: flex; gap: 22px; color: var(--ink-muted); font-size: 15px; }
+.metrics output { color: var(--accent); font-weight: 700; }
+.actions { margin-left: auto; display: flex; gap: 12px; align-items: center; }
+.primary { background: var(--accent); color: #fff; border: 0; border-radius: 14px; padding: 12px 22px;
+  font-size: 16px; font-weight: 700; }
+.danger { background: #fff6f5; color: var(--red); border: 1px solid #f0c7c3; border-radius: 14px;
+  padding: 12px 22px; font-size: 16px; font-weight: 700; }
+.link { color: var(--ink-muted); text-decoration: none; padding: 10px 6px; font-size: 15px; }
+.link:hover { color: var(--accent); }
+.view { position: relative; height: calc(100vh - 76px); display: grid; place-items: center; padding: 18px; }
+#liveCanvas { max-width: 100%; max-height: 100%; border: 1px solid var(--line); border-radius: var(--card-radius);
+  background: #fff; box-shadow: var(--shadow); }
+.hint { position: absolute; color: var(--ink-muted); font-size: 16px; }
+.hint.hidden { display: none; }
+.controls-hint { position: absolute; left: 24px; bottom: 18px; color: var(--ink-muted); font-size: 15px;
+  background: var(--card); padding: 8px 14px; border-radius: 12px; border: 1px solid var(--line); box-shadow: var(--shadow); }
+.save-bar { position: fixed; left: 50%; bottom: 24px; transform: translateX(-50%); display: flex; gap: 16px;
+  align-items: center; background: var(--card); border: 1px solid var(--line); border-radius: var(--card-radius);
+  padding: 16px 20px; box-shadow: var(--shadow-strong); }
+.save-bar.hidden { display: none; }
+.save-bar label { display: flex; gap: 8px; align-items: center; color: var(--ink-muted); font-size: 13px; }
+.save-bar input { padding: 8px 12px; border-radius: 12px; border: 1px solid var(--line); background: var(--canvas);
+  color: var(--ink); width: 150px; min-height: 38px; }
+.save-bar .quiet { background: transparent; border: 1px solid var(--line); color: var(--ink-muted); }
+.login { position: fixed; inset: 0; background: var(--canvas); display: grid; place-items: center; z-index: 20; }
+.login.hidden { display: none; }
+.login .card { display: flex; flex-direction: column; gap: 14px; background: var(--card); border: 1px solid var(--line);
+  border-radius: var(--card-radius); padding: 28px; width: 360px; text-align: center; box-shadow: var(--shadow); }
+.login input { padding: 14px; border-radius: 12px; border: 1px solid var(--line); background: var(--canvas); color: var(--ink); }
+.login button { background: var(--accent); color: #fff; border: 0; border-radius: 12px; padding: 12px; font-weight: 700; }

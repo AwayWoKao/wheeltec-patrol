@@ -1,0 +1,28 @@
+<?xml version="1.0"?>
+<!--
+  cbgl_ros2 - launches the global localisation node in stand-by mode.
+
+  Nothing is searched until the service is called:
+
+    ros2 service call /robot/global_localization std_srvs/srv/Trigger
+
+  The node then runs the four steps on the latest scan it has and the map, and
+  publishes the result on output_pose_topic (params_cbgl.yaml).
+
+  This mirrors cbgl/launch/cbgl.launch, which also put the node in a "robot"
+  namespace and loaded both parameter files.
+-->
+<launch>
+  <arg name="namespace" default="robot"/>
+  <arg name="params_cbgl"
+       default="$(find-pkg-share cbgl_ros2)/config/params_cbgl.yaml"/>
+  <arg name="params_fsm"
+       default="$(find-pkg-share cbgl_ros2)/config/params_fsm.yaml"/>
+
+  <group ns="$(var namespace)">
+    <node pkg="cbgl_ros2" exec="cbgl_node" name="cbgl_node" output="screen">
+      <param from="$(var params_cbgl)"/>
+      <param from="$(var params_fsm)"/>
+    </node>
+  </group>
+</launch>

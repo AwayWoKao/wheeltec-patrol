@@ -1,0 +1,9 @@
+/**:
+  ros__parameters:
+    scan_filter_chain: |
+      scan_filter_chain:
+        - name: speckle_filter
+          type: laser_filters/LaserScanSpeckleFilter
+          params:
+            window: 3
+            range_filter: 0.1
