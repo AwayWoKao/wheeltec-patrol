@@ -1,0 +1,287 @@
+"""Node-level unit tests for PatrolNode initial pose execution.
+
+Tests _execute_initial_pose directly (not through the command queue,
+since _tick must be running to drain the queue). The queue path is
+tested by verifying set_initial_pose calls _submit_command and the
+HTTP layer is tested separately.
+
+Does NOT start navigation or send real goals.
+"""
+
+import math
+from unittest.mock import MagicMock
+
+import pytest
+import rclpy
+from geometry_msgs.msg import PoseWithCovarianceStamped
+
+from gdut_patrol.patrol_node import PatrolNode, _amcl_status
+
+
+# ── Session-scoped rclpy init ──
+
+
+@pytest.fixture(scope='session', autouse=True)
+def rclpy_session():
+    rclpy.init()
+    yield
+    rclpy.shutdown()
+
+
+# ── Helper to construct a minimal PatrolNode stub ──
+
+
+def _stub_node():
+    import queue
+    import threading
+    from gdut_patrol.runtime import PatrolRuntime
+
+    node = PatrolNode.__new__(PatrolNode)
+    node._state_lock = threading.RLock()
+    node._commands = queue.Queue(maxsize=64)
+    node._runtime = PatrolRuntime()
+    node._stopping = False
+    node._robot_pose = None
+    node._nav2_available = False
+    node._snapshot_cache = {}
+    node._goal_handle = None
+    node._goal_handle_token = None
+    node._last_amcl_monotonic = None
+    node._initial_pose_pub = MagicMock()
+    node._action_client = MagicMock()
+    node._action_client.server_is_ready = MagicMock(return_value=False)
+    node.get_clock = MagicMock()
+    node.get_clock().now().nanoseconds = lambda: 1_000_000_000
+    clock_msg = MagicMock()
+    clock_msg.sec = 1
+    clock_msg.nanosec = 0
+    node.get_clock().now().to_msg = MagicMock(return_value=clock_msg)
+    node.get_logger = MagicMock()
+    node.get_logger().info = MagicMock()
+    node._pose_subscription = MagicMock()
+    node._timer = MagicMock()
+    return node
+
+
+# ── 1. set_initial_pose calls _submit_command ──
+
+
+def test_set_initial_pose_queues_command():
+    """Verify set_initial_pose enqueues a command (does not publish directly)."""
+    node = _stub_node()
+    assert node._commands.qsize() == 0
+    # set_initial_pose calls _submit_command which blocks on completed event.
+    # We can't drain the queue without _tick, so verify it's enqueued by
+    # checking the internal call path.
+    import queue
+    original_put = node._commands.put
+
+    def track_put(cmd, **kw):
+        assert cmd.name == 'set_initial_pose'
+        assert cmd.payload == {'x': 1.0, 'y': 2.0, 'yaw': 0.785}
+        original_put(cmd, **kw)
+
+    node._commands.put = track_put
+    import threading
+    t = threading.Thread(target=lambda: node.set_initial_pose({'x': 1.0, 'y': 2.0, 'yaw': 0.785}), daemon=True)
+    t.start()
+    import time
+    time.sleep(0.1)
+    assert node._commands.qsize() >= 1
+    # Drain the command and set completed so thread can finish
+    cmd = node._commands.get_nowait()
+    cmd.result = {'x': 1.0, 'y': 2.0, 'yaw': 0.785}
+    cmd.completed.set()
+    t.join(timeout=2)
+
+
+# ── 2. _execute_initial_pose publishes correct message ──
+
+
+def test_execute_initial_pose_publishes_correct_message():
+    """Verify _execute_initial_pose publishes PoseWithCovarianceStamped
+    with frame_id=map, ROS stamp, x/y, quaternion, 36-entry covariance."""
+    node = _stub_node()
+    published = []
+    node._initial_pose_pub.publish = lambda msg: published.append(msg)
+
+    result = node._execute_initial_pose({'x': 3.5, 'y': -1.2, 'yaw': 2.0})
+
+    assert len(published) == 1
+    msg = published[0]
+    assert isinstance(msg, PoseWithCovarianceStamped)
+    assert msg.header.frame_id == 'map'
+    assert msg.header.stamp.sec == 1
+    assert abs(msg.pose.pose.position.x - 3.5) < 1e-6
+    assert abs(msg.pose.pose.position.y - (-1.2)) < 1e-6
+    expected_z = math.sin(2.0 / 2.0)
+    expected_w = math.cos(2.0 / 2.0)
+    assert abs(msg.pose.pose.orientation.z - expected_z) < 1e-6
+    assert abs(msg.pose.pose.orientation.w - expected_w) < 1e-6
+    assert len(msg.pose.covariance) == 36
+    assert msg.pose.covariance[0] == 0.25
+    assert msg.pose.covariance[7] == 0.25
+    assert abs(msg.pose.covariance[35] - 0.06853891945200942) < 1e-10
+    # result
+    assert abs(result['x'] - 3.5) < 1e-6
+    assert abs(result['y'] - (-1.2)) < 1e-6
+    assert abs(result['yaw'] - 2.0) < 0.01
+
+
+# ── 3-6. Validation rejects bad inputs ──
+
+
+def test_execute_initial_pose_rejects_bool():
+    node = _stub_node()
+    with pytest.raises(ValueError, match='must be a number'):
+        node._execute_initial_pose({'x': True, 'y': 2.0, 'yaw': 0.5})
+
+
+def test_execute_initial_pose_rejects_string():
+    node = _stub_node()
+    with pytest.raises(ValueError, match='must be a number'):
+        node._execute_initial_pose({'x': 'abc', 'y': 2.0, 'yaw': 0.5})
+
+
+def test_execute_initial_pose_rejects_nan():
+    node = _stub_node()
+    with pytest.raises(ValueError, match='must be finite'):
+        node._execute_initial_pose({'x': float('nan'), 'y': 2.0, 'yaw': 0.5})
+
+
+def test_execute_initial_pose_rejects_infinity():
+    node = _stub_node()
+    with pytest.raises(ValueError, match='must be finite'):
+        node._execute_initial_pose({'x': 1.0, 'y': 2.0, 'yaw': float('inf')})
+
+
+# ── 7. Yaw normalization ──
+
+
+def test_execute_initial_pose_normalizes_yaw():
+    node = _stub_node()
+    published = []
+    node._initial_pose_pub.publish = lambda msg: published.append(msg)
+
+    result = node._execute_initial_pose({'x': 0, 'y': 0, 'yaw': 3 * math.pi})
+    assert abs(result['yaw'] - math.pi) < 0.01
+
+    published.clear()
+    result2 = node._execute_initial_pose({'x': 0, 'y': 0, 'yaw': -3 * math.pi})
+    assert abs(abs(result2['yaw']) - math.pi) < 0.01
+
+
+# ── 8. Payload must be dict ──
+
+
+def test_execute_initial_pose_not_a_dict():
+    node = _stub_node()
+    with pytest.raises(ValueError, match='JSON object'):
+        node._execute_initial_pose('not a dict')
+
+
+# ── 9. AMCL status helper (time.monotonic) ──
+
+
+def test_amcl_status_disconnected():
+    s, a = _amcl_status(None)
+    assert s == 'disconnected'
+    assert a is None
+
+
+def test_amcl_status_online():
+    import time
+    now = time.monotonic()
+    s, a = _amcl_status(now)
+    assert s == 'online'
+    assert a is not None and a < 0.1
+
+
+def test_amcl_status_stale():
+    import time
+    now = time.monotonic()
+    s, a = _amcl_status(now - 3.5)
+    assert s == 'stale'
+    assert a is not None and a > 3.0
+
+
+def test_amcl_stale_at_zero_tolerance():
+    import time
+    now = time.monotonic()
+    s, a = _amcl_status(now, stale_seconds=0.0)
+    assert s == 'stale'
+    assert a is not None
+
+
+# ── 10. Covariance structure ──
+
+
+from gdut_patrol.patrol_node import _INITIAL_POSE_COVARIANCE
+
+
+def test_initial_pose_covariance():
+    assert len(_INITIAL_POSE_COVARIANCE) == 36
+    assert _INITIAL_POSE_COVARIANCE[0] == 0.25
+    assert _INITIAL_POSE_COVARIANCE[7] == 0.25
+    assert abs(_INITIAL_POSE_COVARIANCE[35] - 0.06853891945200942) < 1e-10
+    for i in range(36):
+        if i not in (0, 7, 35):
+            assert _INITIAL_POSE_COVARIANCE[i] == 0.0
+
+
+# ── 11. BLE 先到先得调度：忙时入队，空闲时直接开始 ──
+
+
+def _ble_stub_node():
+    from unittest.mock import MagicMock
+
+    node = _stub_node()
+
+    class FakeStore:
+        def load_missions(self):
+            return [{'points': [{
+                'x': 1.0, 'y': 2.0, 'yaw': 0.0,
+                'name': '停车点 1', 'label': '', 'wait_seconds': 0,
+            }]}]
+
+    node.map_store = FakeStore()
+    node._active_map_id = 'map'
+    node._ble_goto = None
+    return node
+
+
+def test_ble_goto_starts_when_idle():
+    node = _ble_stub_node()
+    node.start_mission = MagicMock(return_value={'mission': {}, 'queued': False})
+    node._ble_goto_handler(1)
+    node.start_mission.assert_called_once()
+    infos = [c.args[0] for c in node.get_logger().info.call_args_list]
+    assert any('开始前往停车点 1' in s for s in infos)
+
+
+def test_ble_goto_queues_when_busy():
+    node = _ble_stub_node()
+    node.start_mission = MagicMock(return_value={'mission': {}, 'queued': True})
+    node._ble_goto_handler(1)
+    node.start_mission.assert_called_once()
+    infos = [c.args[0] for c in node.get_logger().info.call_args_list]
+    assert any('已加入队列' in s for s in infos)
+
+
+def test_ble_goto_no_saved_missions_logs_error():
+    node = _stub_node()
+
+    class EmptyStore:
+        def load_missions(self):
+            return []
+
+    node.map_store = EmptyStore()
+    node._active_map_id = 'map'
+    node._ble_goto = None
+    node.start_mission = MagicMock()
+
+    node._ble_goto_handler(1)
+    node.start_mission.assert_not_called()
+    node.get_logger().error.assert_called()
+
+

@@ -1,1 +1,0 @@
-"""Wheeltec patrol package."""

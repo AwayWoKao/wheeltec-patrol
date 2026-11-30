@@ -1,9 +1,0 @@
-import signal
-import sys
-
-signal.signal(signal.SIGTERM, signal.SIG_IGN)  # graceful path via KeyboardInterrupt
-
-from wheeltec_patrol.patrol_node import main
-
-if __name__ == '__main__':
-    sys.exit(main())
