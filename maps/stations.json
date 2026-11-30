@@ -2,20 +2,20 @@
   "version": 1,
   "stations": [
     {
-      "id": "station-1790594245503",
+      "id": "station-1795609854915",
       "name": "装配一线",
       "username": "oKaShi",
-      "password_hash": "pbkdf2_sha256$120000$sXAtHSR/aO3aZGic1IHYOA==$1pQk6wTjHBy+YuI37VixowbzhYZPBFyYE9cjS3fT/+k=",
-      "mode": "auto",
-      "threshold": 20,
+      "password_hash": "pbkdf2_sha256$120000$5Fryf/JBp807F5AVBOIZzg==$CBTesa4t228J1PLFDfnR+Ev8n8b5zv63Fdg4CzymdCo=",
+      "mode": "manual",
+      "threshold": 10,
       "cooldown_seconds": 30,
       "point_ids": [
-        "point-1790067079398-354"
+        "point-1795605560438-198"
       ],
       "items": [
         {
-          "id": "item-1790594296446",
-          "name": "材料",
+          "id": "item-1795609900029",
+          "name": "羽毛球",
           "count": 0,
           "threshold": 10,
           "point_id": ""

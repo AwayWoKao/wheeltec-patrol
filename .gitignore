@@ -25,3 +25,7 @@ __pycache__/
 build/
 install/
 log/
+# maps 只跟踪地图本体与点位；位姿图/显示缓存是可再生的
+maps/*.posegraph
+maps/*.data
+maps/*.display*
