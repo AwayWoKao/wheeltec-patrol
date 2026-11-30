@@ -37,11 +37,11 @@ import sys
 from pathlib import Path
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
-sys.path.insert(0, str(REPO_ROOT / 'src' / 'wheeltec_patrol'))
+sys.path.insert(0, str(REPO_ROOT / 'src' / 'gdut_patrol'))
 
-from wheeltec_patrol.localization_check import MapGrid  # noqa: E402
-from wheeltec_patrol.map_store import MapStore  # noqa: E402
-from wheeltec_patrol.self_localization import (  # noqa: E402
+from gdut_patrol.localization_check import MapGrid  # noqa: E402
+from gdut_patrol.map_store import MapStore  # noqa: E402
+from gdut_patrol.self_localization import (  # noqa: E402
     SelfLocalizationConfig, backend_name, make_scorer, rank_key, simulate_cloud)
 
 

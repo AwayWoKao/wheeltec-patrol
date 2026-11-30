@@ -10,8 +10,8 @@ from rclpy.time import Time as RclTime
 from sensor_msgs.msg import LaserScan
 import tf2_ros
 
-sys.path.insert(0, '/home/gdut/ros2_ws/src/wheeltec_patrol')
-from wheeltec_patrol.map_store import MapStore
+sys.path.insert(0, '/home/gdut/ros2_ws/src/gdut_patrol')
+from gdut_patrol.map_store import MapStore
 
 MAP_DIR = '/home/gdut/ros2_ws/maps'
 MAP_ID = 'my_map'
@@ -121,7 +121,7 @@ def main():
     scan = node.scan
     store = MapStore(MAP_DIR)
     grid = MapGrid_like = None
-    from wheeltec_patrol.localization_check import MapGrid
+    from gdut_patrol.localization_check import MapGrid
     grid = MapGrid(store.grid_item(MAP_ID))
     print('地图 %dx%d  分辨率 %.3f' % (grid.width, grid.height, grid.resolution))
     started = time.time()

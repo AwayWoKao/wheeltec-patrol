@@ -1,6 +1,6 @@
 #!/bin/bash
-set -a; source ~/.config/wheeltec_patrol.env; set +a
-H="Authorization: Bearer $WHEELTEC_PATROL_WEB_TOKEN"
+set -a; source ~/.config/gdut_patrol.env; set +a
+H="Authorization: Bearer $GDUT_PATROL_WEB_TOKEN"
 J='Content-Type: application/json'
 B=http://127.0.0.1:8080
 

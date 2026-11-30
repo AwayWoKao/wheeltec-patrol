@@ -15,7 +15,7 @@ from pathlib import Path
 
 
 ROOT = Path(__file__).resolve().parents[1]
-PACKAGE = ROOT / 'src' / 'wheeltec_patrol'
+PACKAGE = ROOT / 'src' / 'gdut_patrol'
 sys.path.insert(0, str(PACKAGE))
 sys.path.insert(0, str(PACKAGE / 'test'))
 

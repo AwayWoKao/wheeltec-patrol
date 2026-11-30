@@ -7,7 +7,7 @@
   - 只取消本次验证自己创建的叫车任务
 
 用法（在树莓派上）：
-    set -a; source ~/.config/wheeltec_patrol.env; set +a
+    set -a; source ~/.config/gdut_patrol.env; set +a
     python3 tools/station_verify.py
 """
 import json
@@ -18,7 +18,7 @@ import urllib.error
 import urllib.request
 
 BASE = 'http://127.0.0.1:8080'
-TOKEN = os.environ.get('WHEELTEC_PATROL_WEB_TOKEN', '')
+TOKEN = os.environ.get('GDUT_PATROL_WEB_TOKEN', '')
 ADMIN = {'Authorization': 'Bearer ' + TOKEN}
 STATION_PASSWORD = 'verify-1234'
 ACTIVE_RUNTIME_STATES = (

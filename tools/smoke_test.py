@@ -41,9 +41,9 @@ def sh(cmd, timeout=15):
 
 
 def env_token():
-    path = os.path.expanduser("~/.config/wheeltec_patrol.env")
+    path = os.path.expanduser("~/.config/gdut_patrol.env")
     try:
-        match = re.search(r"WHEELTEC_PATROL_WEB_TOKEN=(\S+)", open(path).read())
+        match = re.search(r"GDUT_PATROL_WEB_TOKEN=(\S+)", open(path).read())
         return match.group(1) if match else ""
     except OSError:
         return ""
@@ -86,9 +86,9 @@ def hz(topic, timeout=15):
 
 TOKEN = env_token()
 print("== 1. 系统服务 ==")
-for unit, required in [("wheeltec-patrol.service", True),
-                        ("wheeltec-navigation.service", False),
-                        ("wheeltec-mapping.service", False)]:
+for unit, required in [("gdut-patrol.service", True),
+                        ("gdut-navigation.service", False),
+                        ("gdut-mapping.service", False)]:
     state = sh("systemctl --user is-active " + unit).strip()
     if required:
         record("服务 " + unit, state == "active", state)
@@ -141,7 +141,7 @@ record("admin 链接到设置页", "/settings" in page, "")
 
 print("== 4. 管理接口 ==")
 if not TOKEN:
-    record("读取管理员令牌", False, "~/.config/wheeltec_patrol.env 缺失")
+    record("读取管理员令牌", False, "~/.config/gdut_patrol.env 缺失")
     active_map = ""
 else:
     for path in ["/api/state", "/api/stack", "/api/maps", "/api/missions",

@@ -3,9 +3,9 @@ import json
 import math
 import sys
 
-sys.path.insert(0, '/home/gdut/ros2_ws/src/wheeltec_patrol')
-from wheeltec_patrol.map_store import MapStore
-from wheeltec_patrol.localization_check import MapGrid
+sys.path.insert(0, '/home/gdut/ros2_ws/src/gdut_patrol')
+from gdut_patrol.map_store import MapStore
+from gdut_patrol.localization_check import MapGrid
 
 MAP_DIR = '/home/gdut/ros2_ws/maps'
 MAP_ID = 'my_map'

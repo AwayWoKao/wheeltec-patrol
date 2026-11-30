@@ -1,12 +1,12 @@
-"""Local-only browser preview for wheeltec_patrol; it never talks to ROS or the robot."""
+"""Local-only browser preview for gdut_patrol; it never talks to ROS or the robot."""
 import argparse
 import json
 import threading
 import time
 from pathlib import Path
 
-from wheeltec_patrol.map_store import MapStore, validate_mission
-from wheeltec_patrol.web_server import PatrolHttpServer, PatrolRequestHandler
+from gdut_patrol.map_store import MapStore, validate_mission
+from gdut_patrol.web_server import PatrolHttpServer, PatrolRequestHandler
 
 
 class MockController:
@@ -62,7 +62,7 @@ def main():
     controller = MockController(maps)
     server = PatrolHttpServer(
         ('127.0.0.1', args.port), PatrolRequestHandler, controller, maps,
-        root / 'src' / 'wheeltec_patrol' / 'web',
+        root / 'src' / 'gdut_patrol' / 'web',
     )
     print(f'Local preview: http://127.0.0.1:{args.port}')
     try: server.serve_forever()

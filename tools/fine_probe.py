@@ -9,9 +9,9 @@ from rclpy.time import Time as RclTime
 from sensor_msgs.msg import LaserScan
 import tf2_ros
 
-sys.path.insert(0, '/home/gdut/ros2_ws/src/wheeltec_patrol')
-from wheeltec_patrol.map_store import MapStore
-from wheeltec_patrol.localization_check import MapGrid
+sys.path.insert(0, '/home/gdut/ros2_ws/src/gdut_patrol')
+from gdut_patrol.map_store import MapStore
+from gdut_patrol.localization_check import MapGrid
 
 
 class Probe(Node):

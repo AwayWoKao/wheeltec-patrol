@@ -1,4 +1,4 @@
-# wheeltec-patrol
+# gdut-patrol
 
 Wheeltec S 系列差速小车的巡逻调度工作区（ROS 2 Jazzy）。本仓库只放**自己写的**包，
 厂商包（radar / mic / camera / 语音等，约 700 MB）不进版本库。
@@ -7,7 +7,7 @@ Wheeltec S 系列差速小车的巡逻调度工作区（ROS 2 Jazzy）。本仓�
 
 | 路径 | 作用 |
 |---|---|
-| `src/wheeltec_patrol/` | 巡逻调度、Web 控制台、工位叫车、重定位状态机 |
+| `src/gdut_patrol/` | 巡逻调度、Web 控制台、工位叫车、重定位状态机 |
 | `src/turn_on_wheeltec_robot/` | 底盘/EKF/雷达启动与参数（按本车实测改过） |
 | `src/wheeltec_robot_nav2/` | Nav2 参数、BT、launch |
 | `src/my_laser_filter/` | 激光滤波 |
@@ -22,7 +22,7 @@ Wheeltec S 系列差速小车的巡逻调度工作区（ROS 2 Jazzy）。本仓�
 
 ```bash
 source /opt/ros/jazzy/setup.bash
-colcon build --packages-select wheeltec_patrol turn_on_wheeltec_robot \
+colcon build --packages-select gdut_patrol turn_on_wheeltec_robot \
   wheeltec_nav2 my_laser_filter wheeltec_mapping_bringup cbgl_ros2 interfaces
 source install/setup.bash
 python3 tools/smoke_test.py     # 67 项自检，只读/零速
@@ -30,7 +30,7 @@ python3 tools/smoke_test.py     # 67 项自检，只读/零速
 
 ## 项目管理文档
 
-见另一仓库 `wheeltec-patrol-pm`（`pm/` 目录）。
+见另一仓库 `gdut-patrol-pm`（`pm/` 目录）。
 
 ## 安全约束
 

@@ -43,12 +43,12 @@ import sys
 from pathlib import Path
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
-sys.path.insert(0, str(REPO_ROOT / 'src' / 'wheeltec_patrol'))
+sys.path.insert(0, str(REPO_ROOT / 'src' / 'gdut_patrol'))
 
-from wheeltec_patrol.localization_check import (  # noqa: E402
+from gdut_patrol.localization_check import (  # noqa: E402
     DEFAULT_GOOD_HIT_RATIO, DEFAULT_GOOD_MEDIAN_M, VERDICT_GOOD, MapGrid,
     evaluate_localization)
-from wheeltec_patrol.map_store import MapStore  # noqa: E402
+from gdut_patrol.map_store import MapStore  # noqa: E402
 
 # base_footprint -> laser 的实测偏移（与 tools/sweep_analysis.py 保持一致）
 LASER_DX, LASER_DY = 0.278, 0.200

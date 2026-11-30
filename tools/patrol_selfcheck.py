@@ -7,12 +7,12 @@ from pathlib import Path
 
 
 ROOT = Path(__file__).resolve().parents[1]
-sys.path.insert(0, str(ROOT / 'src' / 'wheeltec_patrol'))
+sys.path.insert(0, str(ROOT / 'src' / 'gdut_patrol'))
 
-from wheeltec_patrol.map_store import MapStore, validate_mission
-from wheeltec_patrol.protocol import MessageAssembler, ProtocolError, encode_message
-from wheeltec_patrol.runtime import PatrolRuntime
-from wheeltec_patrol.web_server import PatrolHttpServer, PatrolRequestHandler
+from gdut_patrol.map_store import MapStore, validate_mission
+from gdut_patrol.protocol import MessageAssembler, ProtocolError, encode_message
+from gdut_patrol.runtime import PatrolRuntime
+from gdut_patrol.web_server import PatrolHttpServer, PatrolRequestHandler
 
 
 SECRET = b'test-shared-secret-32-bytes-long'
@@ -136,7 +136,7 @@ def main():
     check_runtime()
     check_map()
     check_http()
-    print('wheeltec_patrol self-check: PASS')
+    print('gdut_patrol self-check: PASS')
 
 
 if __name__ == '__main__':

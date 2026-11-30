@@ -2,8 +2,8 @@
 import math
 import sys
 
-sys.path.insert(0, '/home/gdut/ros2_ws/src/wheeltec_patrol')
-from wheeltec_patrol.map_store import MapStore
+sys.path.insert(0, '/home/gdut/ros2_ws/src/gdut_patrol')
+from gdut_patrol.map_store import MapStore
 
 MAP_DIR = '/home/gdut/ros2_ws/maps'
 MAP_ID = 'my_map'

@@ -1,5 +1,5 @@
-from wheeltec_patrol.map_store import MapStore
-from wheeltec_patrol.protocol import MessageAssembler, ProtocolError, encode_message
+from gdut_patrol.map_store import MapStore
+from gdut_patrol.protocol import MessageAssembler, ProtocolError, encode_message
 
 
 def main():
