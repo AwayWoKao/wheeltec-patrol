@@ -178,12 +178,12 @@ local_costmap:
       resolution: 0.05     #代价地图1像素的分辨率，以米为单位
       #robot_radius: 0.20   #机器人半径，如果未提供足迹坐标，则使用机器人半径。
       footprint: "[[-0.4200, -0.3200], [-0.4200, 0.3200], [0.4100, 0.3200], [0.4100, -0.3200]]"  # 实测车体0.79x0.60m +2cm余量
-      footprint_padding: 0.01                    #2026-12-01: 2cm->1cm，窄道多留 1cm
+      footprint_padding: 0.00                    #2026-12-01: 极限，车体=地图，无额外余量
       plugins: ["voxel_layer","inflation_layer"] #插件包括:{“体素层”，“膨胀层”}
       inflation_layer:                             #膨胀层参数
         plugin: "nav2_costmap_2d::InflationLayer"  #膨胀层插件。
-        cost_scaling_factor: 1.8                   #2026-12-01: 2.5->1.8，代价衰减更慢，路径远离障碍
-        inflation_radius: 0.65                     #2026-12-01: 0.55->0.65，外接半径0.52 +13cm余量
+        cost_scaling_factor: 3.0                   #2026-12-01: 极限，膨胀带内代价快速衰减
+        inflation_radius: 0.55                     #2026-12-01: 极限，回到外接半径+3cm
       voxel_layer:
         plugin: "nav2_costmap_2d::VoxelLayer"      #体素层插件。
         enabled: True
@@ -224,7 +224,7 @@ global_costmap:
       footprint: "[[-0.4200, -0.3200], [-0.4200, 0.3200], [0.4100, 0.3200], [0.4100, -0.3200]]"  # 实测车体0.79x0.60m +2cm余量
       resolution: 0.05                  #全局地图1像素的分辨率，以米为单位
       track_unknown_space: true
-      footprint_padding: 0.01            #2026-12-01: 2cm->1cm
+      footprint_padding: 0.00            #2026-12-01: 极限，车体=地图，无额外余量
       plugins: ["static_layer", "obstacle_layer", "inflation_layer"] #插件包括：{“静态层”，“障碍层”，“膨胀层”}
       obstacle_layer:  #障碍层参数
         plugin: "nav2_costmap_2d::ObstacleLayer" #障碍层插件
@@ -255,8 +255,8 @@ global_costmap:
         map_subscribe_transient_local: True
       inflation_layer: #膨胀层参数
         plugin: "nav2_costmap_2d::InflationLayer"  #膨胀层插件
-        cost_scaling_factor: 1.8                   #2026-12-01: 2.5->1.8，规划器更远离障碍
-        inflation_radius: 0.65                     #2026-12-01: 0.55->0.65
+        cost_scaling_factor: 3.0                   #2026-12-01: 极限，膨胀带内代价快速衰减
+        inflation_radius: 0.55                     #2026-12-01: 极限，回到外接半径+3cm
       always_send_full_costmap: True               #是否每次更新时都发送完整的成本图，而不是更新
   global_costmap_client:
     ros__parameters:
@@ -287,7 +287,7 @@ planner_server: #规划器服务器参数
     GridBased:
       plugin: "nav2_smac_planner::SmacPlanner2D"
       tolerance: 0.5
-      cost_travel_multiplier: 2.0 #2026-12-01: 3.0->2.0，窄缺口代价高时不再一味绕路
+      cost_travel_multiplier: 1.0 #2026-12-01: 极限宽松，缺口再贵也照走（安全靠 ObstacleFootprint+急停）
       use_astar: false
       allow_unknown: true
       use_final_approach_orientation: False
