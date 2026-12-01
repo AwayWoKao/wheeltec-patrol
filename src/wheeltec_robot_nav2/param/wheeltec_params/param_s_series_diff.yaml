@@ -178,7 +178,7 @@ local_costmap:
       resolution: 0.05     #代价地图1像素的分辨率，以米为单位
       #robot_radius: 0.20   #机器人半径，如果未提供足迹坐标，则使用机器人半径。
       footprint: "[[-0.4200, -0.3200], [-0.4200, 0.3200], [0.4100, 0.3200], [0.4100, -0.3200]]"  # 实测车体0.79x0.60m +2cm余量
-      footprint_padding: 0.02                    #2026-12-01: 车体轮廓外扩2cm
+      footprint_padding: 0.01                    #2026-12-01: 2cm->1cm，窄道多留 1cm
       plugins: ["voxel_layer","inflation_layer"] #插件包括:{“体素层”，“膨胀层”}
       inflation_layer:                             #膨胀层参数
         plugin: "nav2_costmap_2d::InflationLayer"  #膨胀层插件。
@@ -224,7 +224,7 @@ global_costmap:
       footprint: "[[-0.4200, -0.3200], [-0.4200, 0.3200], [0.4100, 0.3200], [0.4100, -0.3200]]"  # 实测车体0.79x0.60m +2cm余量
       resolution: 0.05                  #全局地图1像素的分辨率，以米为单位
       track_unknown_space: true
-      footprint_padding: 0.02            #2026-12-01: 车体轮廓外扩2cm
+      footprint_padding: 0.01            #2026-12-01: 2cm->1cm
       plugins: ["static_layer", "obstacle_layer", "inflation_layer"] #插件包括：{“静态层”，“障碍层”，“膨胀层”}
       obstacle_layer:  #障碍层参数
         plugin: "nav2_costmap_2d::ObstacleLayer" #障碍层插件
@@ -287,7 +287,7 @@ planner_server: #规划器服务器参数
     GridBased:
       plugin: "nav2_smac_planner::SmacPlanner2D"
       tolerance: 0.5
-      cost_travel_multiplier: 3.0 #代价权重(SmacPlanner2D实际参数, 默认1.0): 越大越倾向走开阔低代价区域, 避免贴墙
+      cost_travel_multiplier: 2.0 #2026-12-01: 3.0->2.0，窄缺口代价高时不再一味绕路
       use_astar: false
       allow_unknown: true
       use_final_approach_orientation: False
