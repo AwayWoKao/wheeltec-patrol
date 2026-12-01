@@ -146,8 +146,8 @@ controller_server:
       stateful: True
       prune_plan: True
       prune_distance: 2.0
-      critics: ["RotateToGoal", "Oscillation", "BaseObstacle", "GoalAlign", "PathAlign", "PathDist", "GoalDist"]
-      BaseObstacle.scale: 0.02
+      critics: ["RotateToGoal", "Oscillation", "BaseObstacle", "ObstacleFootprint", "GoalAlign", "PathAlign", "PathDist", "GoalDist"]
+      BaseObstacle.scale: 0.05
       PathAlign.scale: 32.0
       PathAlign.forward_point_distance: 0.1
       GoalAlign.scale: 24.0
@@ -178,11 +178,12 @@ local_costmap:
       resolution: 0.05     #代价地图1像素的分辨率，以米为单位
       #robot_radius: 0.20   #机器人半径，如果未提供足迹坐标，则使用机器人半径。
       footprint: "[[-0.4200, -0.3200], [-0.4200, 0.3200], [0.4100, 0.3200], [0.4100, -0.3200]]"  # 实测车体0.79x0.60m +2cm余量
+      footprint_padding: 0.02                    #2026-12-01: 车体轮廓外扩2cm
       plugins: ["voxel_layer","inflation_layer"] #插件包括:{“体素层”，“膨胀层”}
       inflation_layer:                             #膨胀层参数
         plugin: "nav2_costmap_2d::InflationLayer"  #膨胀层插件。
-        cost_scaling_factor: 2.5                   #成本缩放因子，决定障碍物成本随距离的递减速度。
-        inflation_radius: 0.55                     #膨胀半径：须大于车体外接半径0.175m
+        cost_scaling_factor: 1.8                   #2026-12-01: 2.5->1.8，代价衰减更慢，路径远离障碍
+        inflation_radius: 0.65                     #2026-12-01: 0.55->0.65，外接半径0.52 +13cm余量
       voxel_layer:
         plugin: "nav2_costmap_2d::VoxelLayer"      #体素层插件。
         enabled: True
@@ -223,6 +224,7 @@ global_costmap:
       footprint: "[[-0.4200, -0.3200], [-0.4200, 0.3200], [0.4100, 0.3200], [0.4100, -0.3200]]"  # 实测车体0.79x0.60m +2cm余量
       resolution: 0.05                  #全局地图1像素的分辨率，以米为单位
       track_unknown_space: true
+      footprint_padding: 0.02            #2026-12-01: 车体轮廓外扩2cm
       plugins: ["static_layer", "obstacle_layer", "inflation_layer"] #插件包括：{“静态层”，“障碍层”，“膨胀层”}
       obstacle_layer:  #障碍层参数
         plugin: "nav2_costmap_2d::ObstacleLayer" #障碍层插件
@@ -253,8 +255,8 @@ global_costmap:
         map_subscribe_transient_local: True
       inflation_layer: #膨胀层参数
         plugin: "nav2_costmap_2d::InflationLayer"  #膨胀层插件
-        cost_scaling_factor: 2.5                   #成本缩放因子：衰减慢，规划器远离障碍
-        inflation_radius: 0.55                     #膨胀半径：须大于车体外接半径0.175m
+        cost_scaling_factor: 1.8                   #2026-12-01: 2.5->1.8，规划器更远离障碍
+        inflation_radius: 0.65                     #2026-12-01: 0.55->0.65
       always_send_full_costmap: True               #是否每次更新时都发送完整的成本图，而不是更新
   global_costmap_client:
     ros__parameters:
@@ -361,7 +363,7 @@ collision_monitor:
       type: "polygon"
       action_type: "stop"
       polygon_sub_topic: "/local_costmap/published_footprint"
-      min_points: 6
+      min_points: 4
       visualize: False
       enabled: True
     Slowdown: #车体外扩15cm开始减速(比"车体内急停"提前很多)
@@ -377,7 +379,7 @@ collision_monitor:
       footprint_topic: "/local_costmap/published_footprint"
       time_before_collision: 2.0
       simulation_time_step: 0.1
-      min_points: 6
+      min_points: 4
       visualize: False
       enabled: True
     observation_sources: ["scan_filtered"]
