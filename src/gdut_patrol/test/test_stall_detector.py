@@ -46,10 +46,25 @@ def _feed_pose(d, x, y, yaw, t0, t1, step=0.1):
 
 def test_displacement_stall_when_blocked():
     d = StallDetector(disp_seconds=2.0)
-    _feed_pose(d, 0.0, 0.0, 0.0, 0.0, 2.5)
-    assert d.update(0.1, 0.0, 0.099, 0.0, 2.5) is False   # 速度比不成立
-    _feed_pose(d, 0.0, 0.0, 0.0, 2.6, 2.9)
-    assert d.update(0.1, 0.0, 0.099, 0.0, 2.9) is True    # 位移判据成立
+    t = 0.0
+    last = False
+    while t <= 2.6:
+        d.record_pose(0.0, 0.0, 0.0, t)
+        last = d.update(0.1, 0.0, 0.099, 0.0, t)
+        if t < 2.0:
+            assert last is False      # 窗口没满，不误报
+        t += 0.1
+    assert last is True               # 满 2s 没动 + 0.3s 确认 -> 堵转
+
+
+def test_cmd_resume_needs_fresh_window():
+    d = StallDetector(disp_seconds=2.0)
+    for i in range(30):
+        d.record_pose(0.0, 0.0, 0.0, i * 0.1)
+        d.update(0.0, 0.0, 0.0, 0.0, i * 0.1)               # 一段时间没指令
+    assert d.update(0.1, 0.0, 0.0, 0.0, 3.0) is False       # 刚恢复指令，窗口重新计时
+    d.record_pose(0.0, 0.0, 0.0, 5.1)
+    assert d.update(0.1, 0.0, 0.0, 0.0, 5.1) is True        # 又满 2s
 
 
 def test_displacement_moving_is_not_stall():

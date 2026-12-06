@@ -43,6 +43,7 @@ class StallDetectorNode(Node):
         )
         self._cmd = (0.0, 0.0)
         self._act = (0.0, 0.0)
+        self._cmd_stamp = 0.0
         self.create_subscription(Twist, get('cmd_vel_topic'), self._on_cmd, 10)
         self.create_subscription(Odometry, get('odom_topic'), self._on_odom, 20)
         self._pub = self.create_publisher(Bool, '/stall_event', 10)
@@ -51,6 +52,7 @@ class StallDetectorNode(Node):
 
     def _on_cmd(self, msg):
         self._cmd = (msg.linear.x, msg.angular.z)
+        self._cmd_stamp = self.get_clock().now().nanoseconds / 1e9
 
     def _on_odom(self, msg):
         import math
@@ -62,7 +64,9 @@ class StallDetectorNode(Node):
 
     def _tick(self):
         now = self.get_clock().now().nanoseconds / 1e9
-        value = self._detector.update(self._cmd[0], self._cmd[1],
+        # 指令超时（0.5s 没收到）按 0 处理，避免最后一帧指令被永远当成"还在指挥"
+        cmd_v, cmd_w = self._cmd if now - self._cmd_stamp < 0.5 else (0.0, 0.0)
+        value = self._detector.update(cmd_v, cmd_w,
                                       self._act[0], self._act[1], now)
         self._pub.publish(Bool(data=bool(value)))
 

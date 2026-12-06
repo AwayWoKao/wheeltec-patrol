@@ -36,6 +36,7 @@ class StallDetector:
         self._hold_until = None
         self._latched = False
         self._hist = []
+        self._cmd_active_since = None
 
     def _cmd_active(self, cmd_v, cmd_w):
         return abs(cmd_v) >= self.cmd_linear_min or abs(cmd_w) >= self.cmd_angular_min
@@ -74,8 +75,15 @@ class StallDetector:
         """返回当前是否处于堵转（含保持期）。"""
         if not self.enabled:
             return False
-        hit = (self._ratio_blocked(cmd_v, cmd_w, act_v, act_w)
-               or self._displacement_stalled(now, cmd_v, cmd_w))
+        if self._cmd_active(cmd_v, cmd_w):
+            if self._cmd_active_since is None:
+                self._cmd_active_since = now
+        else:
+            self._cmd_active_since = None
+        disp = (self._displacement_stalled(now, cmd_v, cmd_w)
+                and self._cmd_active_since is not None
+                and now - self._cmd_active_since >= self.disp_seconds)
+        hit = self._ratio_blocked(cmd_v, cmd_w, act_v, act_w) or disp
         if hit:
             if self._since is None:
                 self._since = now
