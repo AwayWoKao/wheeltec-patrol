@@ -9,8 +9,11 @@ import threading
 import time
 
 STACK_ENV_FILE = '/home/gdut/.config/gdut_stack.env'
-UNIT_MAPPING = 'gdut-mapping.service'
-UNIT_NAVIGATION = 'gdut-navigation.service'
+# 2026-12-06: 单元名可配置——页面"启动导航栈"点的是哪个单元由环境变量决定，
+# 不带变量时仍是生产栈（gdut-navigation）。切 s300：
+#   Environment="GDUT_NAV_UNIT=gdut-s300-nav.service"（放在 gdut-patrol.service.d/）
+UNIT_MAPPING = os.environ.get('GDUT_MAPPING_UNIT', 'gdut-mapping.service')
+UNIT_NAVIGATION = os.environ.get('GDUT_NAV_UNIT', 'gdut-navigation.service')
 MAPS_DIR = '/home/gdut/ros2_ws/maps'
 
 

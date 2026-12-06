@@ -23,11 +23,22 @@ def generate_launch_description():
     vendor = get_package_share_directory('turn_on_wheeltec_robot')
     vendor_launch = os.path.join(vendor, 'launch')
 
-    default_map = '/home/gdut/ros2_ws/maps/入厂测试_20261124.yaml'
+    # 跟随 patrol 面板写下的 ACTIVE_MAP（gdut_stack.env），这样页面切地图也生效
+    def _active_map():
+        try:
+            with open('/home/gdut/.config/gdut_stack.env', encoding='utf-8') as handle:
+                for line in handle:
+                    if line.startswith('ACTIVE_MAP='):
+                        return line.split('=', 1)[1].strip()
+        except OSError:
+            pass
+        return '入厂测试_20261124'
+
+    default_map = '/home/gdut/ros2_ws/maps/' + _active_map() + '.yaml'
 
     return LaunchDescription([
         DeclareLaunchArgument('map', default_value=default_map),
-        DeclareLaunchArgument('params_file', default_value='config/nav2_params_escape.yaml'),
+        DeclareLaunchArgument('params_file', default_value='nav2_params_real.yaml'),
         DeclareLaunchArgument('bt_xml', default_value=os.path.join(s300, 'config', 'bt', 'navigate_to_pose_escape.xml')),
 
         # odom -> odom_combined（与生产栈一致）
@@ -50,5 +61,6 @@ def generate_launch_description():
                 'map': LaunchConfiguration('map'),
                 'params_file': LaunchConfiguration('params_file'),
                 'bt_xml': LaunchConfiguration('bt_xml'),
+                'use_sim_time': 'false',
             }.items()),
     ])

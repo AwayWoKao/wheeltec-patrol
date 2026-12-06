@@ -49,7 +49,9 @@ def _launch_setup(context, *args, **kwargs):
     monitor = LaunchConfiguration('collision_monitor').perform(context).lower() in ('true', '1', 'yes')
     if governor and monitor:
         raise RuntimeError('collision_monitor 实验档要求 speed_governor:=false')
-    common = [params_file, {'use_sim_time': True}]
+    # 真车必须 use_sim_time:=false，否则节点在等 /clock，全都不会动
+    use_sim = LaunchConfiguration('use_sim_time').perform(context).lower() in ('true', '1', 'yes')
+    common = [params_file, {'use_sim_time': use_sim}]
 
     lifecycle_nodes = ['controller_server', 'planner_server', 'behavior_server',
                        'bt_navigator', 'waypoint_follower', 'velocity_smoother']
@@ -111,7 +113,7 @@ def _launch_setup(context, *args, **kwargs):
                          ('/tf', 'tf'), ('/tf_static', 'tf_static')]),
         Node(package='nav2_lifecycle_manager', executable='lifecycle_manager',
              name='lifecycle_manager', output='screen',
-             parameters=[{'use_sim_time': True,
+             parameters=[{'use_sim_time': use_sim,
                           'autostart': autostart,
                           'bond_timeout': 0.0,
                           'attempt_respawn_reconnection': True,
@@ -132,5 +134,7 @@ def generate_launch_description():
                               description='行为树：navigate_to_pose_patrol.xml（pm 快速恢复 + '
                                           'PatrolPlanner）或 Nav2 原版绝对路径'),
         DeclareLaunchArgument('autostart', default_value='true'),
+        DeclareLaunchArgument('use_sim_time', default_value='true',
+                              description='仿真 true；真车必须 false'),
         OpaqueFunction(function=_launch_setup),
     ])

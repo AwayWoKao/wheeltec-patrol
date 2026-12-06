@@ -1,0 +1,475 @@
+# =============================================================================
+# 默认档 = pm 真车生产参数（2026-12-01 贴障安全之后的值）
+#   DWB + 膨胀 0.50 / cost_scaling 2.5 / footprint_padding 0.0（2026-12-02 胆子调大）
+#   目标容差 0.25 / 0.5（两段式第一段），DWB xy_goal_tolerance 0.08
+# 来源：27-导航调参 §2/§9、28 §7、T-088
+# 保守替代：params_file:=nav2_params_rpp.yaml（RPP + 膨胀 0.45）
+# =============================================================================
+# Nav2 参数 —— WHEELTEC S300 (差速, 0.80 x 0.60 m, 0.56 m 轮距)
+#
+# 环境: ROS 2 Jazzy + Nav2 1.3.12, Gazebo Harmonic
+# 说明:
+#   * 本机未安装 nav2_bringup，因此所有节点由 s300_nav/launch/nav2.launch.py 手工拉起
+#   * 定位: AMCL (静态地图) ；建图模式见 slam_params.yaml
+#   * 规划: NavFn (全局) + Regulated Pure Pursuit (局部)，注释里给了 DWB / MPPI 的切换方法
+#   * 速度链: controller_server -> cmd_vel_nav -> velocity_smoother -> /cmd_vel -> Gazebo
+
+# ==================================================================== 定位
+amcl:
+  ros__parameters:
+    use_sim_time: true
+    alpha1: 0.2
+    alpha2: 0.2
+    alpha3: 0.2
+    alpha4: 0.2
+    alpha5: 0.2
+    base_frame_id: base_footprint
+    beam_skip_distance: 0.5
+    beam_skip_error_threshold: 0.9
+    beam_skip_threshold: 0.3
+    do_beamskip: false
+    global_frame_id: map
+    lambda_short: 0.1
+    laser_likelihood_max_dist: 2.0
+    laser_max_range: 12.0
+    laser_min_range: 0.12
+    laser_model_type: likelihood_field
+    max_beams: 90
+    max_particles: 2000
+    min_particles: 500
+    odom_frame_id: odom
+    pf_err: 0.05
+    pf_z: 0.99
+    recovery_alpha_fast: 0.1
+    recovery_alpha_slow: 0.001
+    resample_interval: 1
+    robot_model_type: nav2_amcl::DifferentialMotionModel
+    save_pose_rate: 0.5
+    sigma_hit: 0.2
+    tf_broadcast: true
+    transform_tolerance: 1.0
+    update_min_a: 0.10
+    update_min_d: 0.10
+    scan_topic: /scan
+    # 出生点已知 -> 直接给初始位姿，省去 RViz 里点 2D Pose Estimate
+    set_initial_pose: true
+    always_reset_initial_pose: false
+    initial_pose:
+      # 出生点离西墙 1.2 m：必须 > 膨胀半径 0.65 + 车长半 0.42，否则一出生就"贴障卡住"（pm T-088）
+      x: -8.2
+      y: 2.6
+      z: 0.0
+      yaw: 0.0
+
+# ==================================================================== 地图
+map_server:
+  ros__parameters:
+    use_sim_time: true
+    yaml_filename: ""          # 由 launch 传入 maps/patrol_world.yaml
+    topic_name: map
+    frame_id: map
+
+map_saver:
+  ros__parameters:
+    use_sim_time: true
+    save_map_timeout: 5.0
+    free_thresh_default: 0.25
+    occupied_thresh_default: 0.65
+
+# ==================================================================== 全局规划
+planner_server:
+  ros__parameters:
+    use_sim_time: true
+    expected_planner_frequency: 5.0
+    # 同时加载两个规划器，用 /planner_selector 话题在线切换，互不影响：
+    #   ros2 topic pub --once /planner_selector std_msgs/msg/String "{data: PatrolPlanner}"
+    #   ros2 topic pub --once /planner_selector std_msgs/msg/String "{data: GridBased}"
+    # 真车没有 s300_planner::PatrolPlanner（仿真机才有），只用标准插件
+    planner_plugins: ["GridBased", "Smac2D"]
+    GridBased:
+      plugin: "nav2_navfn_planner::NavfnPlanner"
+      tolerance: 0.30
+      use_astar: false
+      allow_unknown: true
+    # 任务层全局规划器（A* + 净空硬约束 + 停车点校验），见 s300_planner
+    # 默认值全部来自 pm 文档，改之前先看 s300_planner/README.md 的对照表
+    PatrolPlanner:
+      plugin: "s300_planner::PatrolPlanner"
+      tolerance: 0.25                    # 27 §2 目标容差 xy 0.25
+      cost_travel_multiplier: 3.0        # 27 §2 SmacPlanner2D 同款：偏开阔区
+      allow_unknown: true                # 27 §2
+      unknown_cost: 2.0                  # 允许穿未知但少走
+      lethal_threshold: 254
+      min_clearance: 0.30                # T-053 贴障最近 ≥ 0.3 m（硬约束）
+      preferred_clearance: 0.45          # T-053 期望净空（软偏好）
+      clearance_cost_weight: 1.0
+      robot_radius: 0.35                 # 30-数据与接口 robot_radius_m
+      goal_clearance_margin: 0.10        # 30「robot_radius + 0.1」
+      reject_occupied_goal: true         # 停车点在障碍/未知区 → 直接拒绝（堵 pm 已知坑）
+      approach_straight_length: 0.8      # T-052 末段直线进点
+      smooth_path: true
+      use_8_connect: true
+      max_iterations: 1000000
+      default_zone_weight: 5.0
+      zones_file: "patrol_zones.yaml"    # 相对 s300_planner/config，可写绝对路径
+    # SmacPlanner2D：栅格 A*，按代价图代价搜索，天然远离障碍；窄通道里走中线。
+    # 2026-12-02 对比：同一段窄通道，PatrolPlanner 车体间隙 0.0 m，NavFn 0.206 m。
+    Smac2D:
+      plugin: "nav2_smac_planner::SmacPlanner2D"
+      tolerance: 0.25
+      downsample_costmap: false
+      downsampling_factor: 1
+      allow_unknown: true
+      max_iterations: 1000000
+      max_on_approach_iterations: 1000
+      max_planning_time: 10.0          # 2.0 在 CPU 负载下会超时 -> no valid path -> 整条导航 abort
+      cost_penalty: 2.0
+      use_final_approach_orientation: false
+    # 想换 Smac Hybrid-A* 就把上面 GridBased 换成下面这段（插件已安装）:
+    # GridBased:
+    #   plugin: "nav2_smac_planner/SmacPlannerHybrid"
+    #   downsample_costmap: false
+    #   downsampling_factor: 1
+    #   tolerance: 0.25
+    #   max_iterations: 1000000
+    #   max_on_approach_iterations: 1000
+    #   max_planning_time: 2.0
+    #   motion_model_for_search: "DUBIN"
+    #   angle_quantization_bins: 72
+    #   minimum_turning_radius: 0.20
+    #   reverse_penalty: 2.0
+    #   change_penalty: 0.0
+    #   non_straight_penalty: 1.2
+    #   cost_penalty: 2.0
+    #   retrospective_penalty: 0.015
+    #   lookup_table_size: 20.0
+    #   cache_obstacle_heuristic: false
+    #   debug_visualizations: false
+
+# ==================================================================== 局部控制
+controller_server:
+  ros__parameters:
+    use_sim_time: true
+    controller_frequency: 20.0
+    min_x_velocity_threshold: 0.001
+    min_y_velocity_threshold: 0.5
+    min_theta_velocity_threshold: 0.001
+    failure_tolerance: 0.3
+    odom_topic: /odom
+    progress_checker_plugins: ["progress_checker"]
+    goal_checker_plugins: ["general_goal_checker"]
+    # 路径在车后/大角度偏差时先原地 spin 对齐，再交给 DWB（2026-12-02）
+    # Nav2 的 RotationShim 用「插件类型」实例化主控制器，并用 shim 自己的名字
+    # configure 它，所以 DWB 参数必须写在 RotationShim 这一段下面（不是 FollowPath）。
+    controller_plugins: ["RotationShim", "EscapeFlow"]
+
+    progress_checker:
+      plugin: "nav2_controller::SimpleProgressChecker"
+      # 原地转向不算"位移"，12 s 窗口会在终点转身上反复误杀（实测 4 连 abort）。
+      # 放宽到 30 s，并要求 0.20 m，给转身留出余量。
+      required_movement_radius: 0.20
+      movement_time_allowance: 8.0
+    EscapeFlow:
+      plugin: "nav2_regulated_pure_pursuit_controller::RegulatedPurePursuitController"
+      desired_linear_vel: 0.15
+      lookahead_dist: 0.45
+      min_lookahead_dist: 0.25
+      max_lookahead_dist: 0.5
+      use_velocity_scaled_lookahead_dist: false
+      use_collision_detection: false
+      use_regulated_linear_velocity_scaling: false
+      use_cost_regulated_linear_velocity_scaling: false
+      use_rotate_to_heading: false
+      max_angular_accel: 2.0
+      allow_reversing: false
+      max_robot_pose_search_dist: 10.0
+      use_interpolation: true
+      transform_tolerance: 0.3
+    general_goal_checker:
+      plugin: "nav2_controller::SimpleGoalChecker"
+      stateful: true
+      xy_goal_tolerance: 0.25
+      yaw_goal_tolerance: 0.5
+
+    # 路径朝向与车头夹角 > 0.785 rad（45°）时先原地转到 0.35 rad 以内，再交回 DWB。
+    RotationShim:
+      plugin: "nav2_rotation_shim_controller::RotationShimController"
+      primary_controller: "dwb_core::DWBLocalPlanner"
+      angular_dist_threshold: 0.785
+      angular_disengage_threshold: 0.35
+      rotate_to_heading_angular_vel: 1.8
+      max_angular_accel: 2.0
+      forward_sampling_distance: 0.5
+      simulate_ahead_time: 1.0
+      # ---------------- 以下为 DWB 主控制器参数 ----------------
+      debug_trajectory_details: true
+      # 允许小幅倒车：卡在窄道/贴墙时 DWB 才有"退出来"的候选轨迹。
+      # 正常前进时 GoalDist/PathAlign 会压住倒车轨迹，不会乱倒。
+      min_vel_x: -0.10
+      min_vel_y: 0.0
+      max_vel_x: 0.40
+      max_vel_y: 0.0
+      max_vel_theta: 1.8
+      min_speed_xy: 0.0
+      max_speed_xy: 0.40
+      min_speed_theta: 0.0
+      acc_lim_x: 1.2
+      acc_lim_y: 0.0
+      acc_lim_theta: 2.0
+      decel_lim_x: -1.5
+      decel_lim_y: 0.0
+      decel_lim_theta: -2.0
+      vx_samples: 20
+      vy_samples: 1
+      vtheta_samples: 20
+      sim_time: 2.5
+      linear_granularity: 0.05
+      angular_granularity: 0.025
+      transform_tolerance: 0.3
+      xy_goal_tolerance: 0.08
+      trans_stopped_velocity: 0.1
+      short_circuit_trajectory_evaluation: true
+      stateful: true
+      critics: ["RotateToGoal", "Oscillation", "BaseObstacle", "ObstacleFootprint",
+                "GoalAlign", "PathAlign", "PathDist", "GoalDist"]
+      BaseObstacle.scale: 0.05
+      ObstacleFootprint.scale: 0.02
+      ObstacleFootprint.sum_scores: true
+      PathAlign.scale: 32.0
+      PathAlign.forward_point_distance: 0.2
+      GoalAlign.scale: 24.0
+      GoalAlign.forward_point_distance: 0.2
+      PathDist.scale: 32.0
+      GoalDist.scale: 24.0
+      RotateToGoal.scale: 32.0
+      # 2.0 会把末段角速度压到 0.16 rad/s（转 1.6 rad 要 10 s+），巡逻时被
+      # progress_checker 判死循环；保持 5.0（0.4 rad/s），末段约 4 s。
+      RotateToGoal.slowing_factor: 5.0
+      RotateToGoal.lookahead_time: -1.0
+
+    # 路径朝向与车头夹角 > angular_dist_threshold 时先原地 spin；
+    # 转到 angular_disengage_threshold 以内再交回 FollowPath(DWB)。
+# ==================================================================== 局部代价地图
+local_costmap:
+  local_costmap:
+    ros__parameters:
+      use_sim_time: true
+      update_frequency: 10.0
+      publish_frequency: 5.0
+      global_frame: odom
+      robot_base_frame: base_footprint
+      rolling_window: true
+      # 4x4 -> 6x6：雷达只有前向 180°，车后靠"记忆"；窗口太小会把刚扫过的
+      # 障碍甩出窗口（叠加重建时的清图）。6x6 保留更多已扫区域。
+      width: 6
+      height: 6
+      resolution: 0.05
+      footprint: "[[0.40, 0.30], [0.40, -0.30], [-0.40, -0.30], [-0.40, 0.30]]"
+      # 胆子：padding 归零（内切半径 0.32 -> 0.30），窄道里多留 2 cm
+      footprint_padding: 0.0
+      transform_tolerance: 0.3
+      robot_radius: 0.0
+      # 2026-12-02：加静态层。雷达只有前向 180°，箱子在侧后方看不到时控制器会
+      # 贴到 0.32 m 以内，而全局代价图把起点格标成占据 -> 规划器 "Start occupied"
+      # -> 整条导航 abort，连回出生点都规划不出来。让局部代价图也知道已知墙。
+      plugins: ["static_layer", "obstacle_layer", "inflation_layer"]
+      static_layer:
+        plugin: "nav2_costmap_2d::StaticLayer"
+        map_subscribe_transient_local: true
+      obstacle_layer:
+        plugin: "nav2_costmap_2d::ObstacleLayer"
+        enabled: true
+        observation_sources: scan
+        scan:
+          topic: /scan
+          max_obstacle_height: 2.0
+          clearing: true
+          marking: true
+          data_type: "LaserScan"
+          raytrace_max_range: 12.0
+          raytrace_min_range: 0.0
+          obstacle_max_range: 10.0
+          obstacle_min_range: 0.0
+      inflation_layer:
+        plugin: "nav2_costmap_2d::InflationLayer"
+        cost_scaling_factor: 2.5
+        inflation_radius: 0.50
+      always_send_full_costmap: true
+  local_costmap_client:
+    ros__parameters:
+      use_sim_time: true
+  local_costmap_rclcpp_node:
+    ros__parameters:
+      use_sim_time: true
+
+# ==================================================================== 全局代价地图
+global_costmap:
+  global_costmap:
+    ros__parameters:
+      use_sim_time: true
+      update_frequency: 2.0
+      publish_frequency: 1.0
+      global_frame: map
+      robot_base_frame: base_footprint
+      resolution: 0.05
+      # 规划专用足迹（比真实 0.80x0.60 小）：只影响"起点是否被判占据"和路径搜索，
+      # 控制/碰撞仍由 local_costmap 的真实足迹负责。窄门里规划器不再因起点占据而 abort。
+      # 规划专用足迹 = 0.70 x 0.70（车宽 0.60 + 10 cm 余量）：
+      # 内切半径 0.35 m -> 规划器只走中心净空 >= 0.35 m（即宽度 >= 0.70 m）的通道，
+      # 比这更窄的缝直接判不可通行，不会规划出控制器过不去的路线。
+      # 控制/碰撞仍由 local_costmap 的真实 0.80 x 0.60 足迹负责。
+      footprint: "[[0.35, 0.35], [0.35, -0.35], [-0.35, -0.35], [-0.35, 0.35]]"
+      # 胆子：padding 归零（内切半径 0.32 -> 0.30）
+      footprint_padding: 0.0
+      transform_tolerance: 0.5
+      robot_radius: 0.0
+      track_unknown_space: true   # pm 27 §2
+      plugins: ["static_layer", "obstacle_layer", "inflation_layer"]
+      static_layer:
+        plugin: "nav2_costmap_2d::StaticLayer"
+        map_subscribe_transient_local: true
+      obstacle_layer:
+        plugin: "nav2_costmap_2d::ObstacleLayer"
+        enabled: true
+        observation_sources: scan
+        scan:
+          topic: /scan
+          max_obstacle_height: 2.0
+          clearing: true
+          marking: true
+          data_type: "LaserScan"
+          raytrace_max_range: 12.0
+          raytrace_min_range: 0.0
+          obstacle_max_range: 10.0
+          obstacle_min_range: 0.0
+      inflation_layer:
+        plugin: "nav2_costmap_2d::InflationLayer"
+        cost_scaling_factor: 2.5
+        inflation_radius: 0.60
+      always_send_full_costmap: true
+  global_costmap_client:
+    ros__parameters:
+      use_sim_time: true
+  global_costmap_rclcpp_node:
+    ros__parameters:
+      use_sim_time: true
+
+# ==================================================================== 恢复行为
+behavior_server:
+  ros__parameters:
+    use_sim_time: true
+    local_costmap_topic: local_costmap/costmap_raw
+    global_costmap_topic: global_costmap/costmap_raw
+    local_footprint_topic: local_costmap/published_footprint
+    global_footprint_topic: global_costmap/published_footprint
+    cycle_frequency: 10.0
+    behavior_plugins: ["spin", "backup", "drive_on_heading", "wait"]
+    spin:
+      plugin: "nav2_behaviors::Spin"
+    backup:
+      plugin: "nav2_behaviors::BackUp"
+    drive_on_heading:
+      plugin: "nav2_behaviors::DriveOnHeading"
+    wait:
+      plugin: "nav2_behaviors::Wait"
+    local_frame: odom
+    global_frame: map
+    robot_base_frame: base_footprint
+    transform_tolerance: 0.3
+    # 0.0 = 恢复用的 backup 不做前方碰撞预判。车已经被卡进代价图 253 区时，
+    # 预判会直接拒绝（"Collision Ahead"），永远退不出来；雷达只有前向 180°，
+    # 倒车本来就是盲倒，靠 BT 里 0.15 m 的短距离控制风险。
+    simulate_ahead_time: 0.0
+    max_rotational_vel: 1.2
+    min_rotational_vel: 0.4
+    rotational_acc_lim: 2.5
+
+# ==================================================================== 行为树导航
+bt_navigator:
+  ros__parameters:
+    use_sim_time: true
+    global_frame: map
+    robot_base_frame: base_footprint
+    odom_topic: /odom
+    plugin_lib_names: ["s300_west_door_bt", "s300_escape_bt"]
+    bt_loop_duration: 10
+    default_server_timeout: 20
+    # default_nav_to_pose_bt_xml 由 launch 传入（nav2_bt_navigator 自带的恢复型 BT）
+    navigators: ["navigate_to_pose", "navigate_through_poses"]
+    navigate_to_pose:
+      plugin: "nav2_bt_navigator::NavigateToPoseNavigator"
+    navigate_through_poses:
+      plugin: "nav2_bt_navigator::NavigateThroughPosesNavigator"
+
+
+# ==================================================================== 途经点跟随
+waypoint_follower:
+  ros__parameters:
+    use_sim_time: true
+    loop_rate: 20
+    stop_on_failure: false
+    waypoint_task_executor_plugin: "wait_at_waypoint"
+    wait_at_waypoint:
+      plugin: "nav2_waypoint_follower::WaitAtWaypoint"
+      enabled: true
+      waypoint_pause_duration: 2000
+
+# ==================================================================== 速度平滑
+velocity_smoother:
+  ros__parameters:
+    use_sim_time: true
+    smoothing_frequency: 20.0
+    scale_velocities: false
+    feedback: "OPEN_LOOP"
+    max_velocity: [0.5, 0.0, 1.2]
+    min_velocity: [-0.5, 0.0, -1.2]
+    max_accel: [1.0, 0.0, 2.0]
+    max_decel: [-1.0, 0.0, -2.0]
+    odom_topic: /odom
+    odom_duration: 0.1
+    deadband_velocity: [0.0, 0.0, 0.0]
+    velocity_timeout: 1.0
+
+# ==================================================================== 生命周期管理
+lifecycle_manager:
+  ros__parameters:
+    use_sim_time: true
+    autostart: true
+    bond_timeout: 0.0
+    attempt_respawn_reconnection: true
+    node_names: []   # 由 launch 按「是否 SLAM 模式」传入
+
+collision_monitor:
+  ros__parameters:
+    use_sim_time: true
+    base_frame_id: base_footprint
+    odom_frame_id: odom
+    cmd_vel_in_topic: /cmd_vel_smoothed
+    cmd_vel_out_topic: /cmd_vel
+    state_topic: /collision_monitor_state
+    enable_stamped_cmd_vel: false
+    source_timeout: 0.4
+    transform_tolerance: 0.2
+    base_shift_correction: true
+    stop_pub_timeout: 2.0
+    polygons:
+    - ChassisApproach
+    - FrontStop
+    ChassisApproach:
+      type: polygon
+      action_type: approach
+      points: '[[0.40, 0.30], [0.40, -0.30], [-0.40, -0.30], [-0.40, 0.30]]'
+      time_before_collision: 0.8
+      simulation_time_step: 0.05
+      min_points: 2
+    FrontStop:
+      type: polygon
+      action_type: stop
+      points: '[[0.58, 0.22], [0.58, -0.22], [0.0, -0.22], [0.0, 0.22]]'
+      min_points: 2
+    observation_sources:
+    - scan
+    scan:
+      type: scan
+      topic: /scan
+      enabled: true
