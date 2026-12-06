@@ -1,0 +1,40 @@
+<!--
+  脱困行为树（S300Escape）
+
+  与 navigate_to_pose_navfn_dwb.xml 的唯一差异：恢复子树换成 S300Escape。
+  序列：清全局代价图 -> 分步盲倒（0.06 m/步，共 0.20 m）
+        -> 若 /stall_event 触发则前移 0.08 m 卸掉接触压力
+        -> 原地转 1.57 rad 让 180 度雷达扫到车后盲区
+        -> 回到 PipelineSequence，1 Hz 重规划绕开新看到的障碍。
+
+  /stall_event 是 std_msgs/Bool 抽象：仿真里由 sim_stall_bridge 从
+  Gazebo 底盘接触传感器生成，真机上由底盘驱动用电机电流+轮速生成。
+-->
+<root BTCPP_format="4" main_tree_to_execute="MainTree">
+  <BehaviorTree ID="MainTree">
+    <RecoveryNode number_of_retries="4" name="NavigateRecovery">
+      <PipelineSequence name="NavigateWithReplanning">
+        <ControllerSelector selected_controller="{selected_controller}" default_controller="RotationShim" topic_name="controller_selector"/>
+        <PlannerSelector selected_planner="{selected_planner}" default_planner="GridBased" topic_name="planner_selector"/>
+        <RateController hz="1.0">
+          <RecoveryNode number_of_retries="1" name="ComputePathToPose">
+            <ComputePathToPose goal="{goal}" path="{path}" planner_id="{selected_planner}" error_code_id="{compute_path_error_code}"/>
+            <Sequence>
+              <WouldAPlannerRecoveryHelp error_code="{compute_path_error_code}"/>
+              <ClearEntireCostmap name="ClearGlobalCostmap-Context" service_name="global_costmap/clear_entirely_global_costmap"/>
+            </Sequence>
+          </RecoveryNode>
+        </RateController>
+        <RecoveryNode number_of_retries="1" name="FollowPath">
+          <FollowPath path="{path}" controller_id="{selected_controller}" error_code_id="{follow_path_error_code}"/>
+          <Sequence>
+            <WouldAControllerRecoveryHelp error_code="{follow_path_error_code}"/>
+          </Sequence>
+        </RecoveryNode>
+      </PipelineSequence>
+      <S300Escape backup_dist="0.40" backup_speed="0.12" step="0.06" step_growth="0.04"
+                  max_step="0.14" forward_dist="0.08" forward_speed="0.08"
+                  spin_angle="1.57" spin_clearance="0.50" timeout="60.0"/>
+    </RecoveryNode>
+  </BehaviorTree>
+</root>

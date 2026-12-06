@@ -11,6 +11,8 @@
 !/src/turn_on_wheeltec_robot/
 !/src/wheeltec_mapping_bringup/
 !/src/wheeltec_patrol/
+!/src/s300_nav/
+!/src/s300_sim/
 !/src/wheeltec_robot_nav2/
 !/src/wheeltec_robot_slam/
 !/tools/

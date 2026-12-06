@@ -1,0 +1,304 @@
+<?xml version="1.0"?>
+<!--
+  WHEELTEC S300 差速底盘 —— Gazebo Harmonic (gz-sim 8) 仿真模型
+
+  坐标约定（与真实车 ROS 习惯一致）：
+    base_footprint : 地面投影点 (z=0)，由 launch 里的 static_transform_publisher 发布
+    base_link      : 本质上是地面上的点，车体几何从 z=0.07 开始（轮子半径 0.08375）
+    laser_link     : 车顶前部激光雷达
+    imu_link       : 车体中心 IMU
+
+  几何：车身 0.80 × 0.60 × 0.27 m，轮距 0.56 m，轮半径 0.08375 m。
+  动力学：差速驱动，最大线速度 0.8 m/s、最大角速度 1.8 rad/s。
+
+  可调参数：
+    enable_camera (bool, 默认 false) —— 增加前视 RGB 相机 (/camera/image_raw)
+-->
+<robot name="wheeltec_s300" xmlns:xacro="http://www.ros.org/wiki/xacro">
+
+  <xacro:arg name="enable_camera" default="false"/>
+  <!-- 雷达视场：真车实测只有前向 180°（pm 00-状态 / 27-导航调参），默认按真车来 -->
+  <xacro:arg name="lidar_fov_deg" default="180"/>
+  <!-- 底盘加速度限幅（gz DiffDrive）。默认 1.0 / 2.0 就是建环境时的验证值，
+       会截断 DWB 的 acc_lim_x / acc_lim_theta。只在打滑阈值扫描时临时调高。 -->
+  <xacro:arg name="max_lin_acc" default="1.0"/>
+  <xacro:arg name="max_ang_acc" default="2.0"/>
+
+  <xacro:property name="wheel_separation" value="0.56"/>
+  <xacro:property name="wheel_radius" value="0.08375"/>
+  <xacro:property name="wheel_width" value="0.04"/>
+  <xacro:property name="body_length" value="0.80"/>
+  <xacro:property name="body_width" value="0.60"/>
+  <xacro:property name="body_height" value="0.27"/>
+  <xacro:property name="body_center_z" value="0.205"/>
+  <xacro:property name="max_linear_velocity" value="0.8"/>
+  <xacro:property name="max_angular_velocity" value="1.8"/>
+  <xacro:property name="lidar_fov_deg" value="$(arg lidar_fov_deg)"/>
+
+  <material name="body_white"><color rgba="0.93 0.93 0.93 1.0"/></material>
+  <material name="tire_black"><color rgba="0.10 0.10 0.10 1.0"/></material>
+  <material name="hub_grey"><color rgba="0.60 0.60 0.65 1.0"/></material>
+  <material name="lidar_dark"><color rgba="0.15 0.15 0.18 1.0"/></material>
+  <material name="accent_orange"><color rgba="0.95 0.55 0.10 1.0"/></material>
+
+  <!-- ============================================================ 车体 -->
+  <link name="base_link">
+    <visual>
+      <origin xyz="0 0 ${body_center_z}" rpy="0 0 0"/>
+      <geometry><box size="${body_length} ${body_width} ${body_height}"/></geometry>
+      <material name="body_white"/>
+    </visual>
+    <!-- 顶部橙色装饰条，方便在 RViz / Gazebo 里辨认车头方向 -->
+    <visual>
+      <origin xyz="${body_length/2 - 0.06} 0 ${body_center_z + body_height/2 + 0.005}" rpy="0 0 0"/>
+      <geometry><box size="0.10 ${body_width*0.8} 0.01"/></geometry>
+      <material name="accent_orange"/>
+    </visual>
+    <collision>
+      <origin xyz="0 0 ${body_center_z}" rpy="0 0 0"/>
+      <geometry><box size="${body_length} ${body_width} ${body_height}"/></geometry>
+    </collision>
+    <inertial>
+      <origin xyz="0 0 ${body_center_z}" rpy="0 0 0"/>
+      <mass value="12.0"/>
+      <inertia ixx="0.50" ixy="0" ixz="0" iyy="0.70" iyz="0" izz="0.40"/>
+    </inertial>
+  </link>
+
+  <!-- ============================================================ 驱动轮 -->
+  <xacro:macro name="drive_wheel" params="side y">
+    <link name="${side}_wheel_link">
+      <visual>
+        <origin xyz="0 0 0" rpy="1.5708 0 0"/>
+        <geometry><cylinder radius="${wheel_radius}" length="${wheel_width}"/></geometry>
+        <material name="tire_black"/>
+      </visual>
+      <collision>
+        <origin xyz="0 0 0" rpy="1.5708 0 0"/>
+        <geometry><cylinder radius="${wheel_radius}" length="${wheel_width}"/></geometry>
+      </collision>
+      <inertial>
+        <origin xyz="0 0 0" rpy="1.5708 0 0"/>
+        <mass value="1.5"/>
+        <inertia ixx="0.006" ixy="0" ixz="0" iyy="0.006" iyz="0" izz="0.010"/>
+      </inertial>
+    </link>
+    <joint name="${side}_wheel_joint" type="continuous">
+      <origin xyz="0 ${y} ${wheel_radius}" rpy="0 0 0"/>
+      <parent link="base_link"/>
+      <child link="${side}_wheel_link"/>
+      <axis xyz="0 1 0"/>
+      <limit effort="100" velocity="20"/>
+      <dynamics damping="0.02" friction="0.01"/>
+    </joint>
+  </xacro:macro>
+
+  <xacro:drive_wheel side="left" y="${wheel_separation/2}"/>
+  <xacro:drive_wheel side="right" y="${-wheel_separation/2}"/>
+
+  <!-- ============================================================ 万向轮 -->
+  <xacro:macro name="caster" params="name x">
+    <link name="${name}">
+      <visual>
+        <geometry><sphere radius="0.025"/></geometry>
+        <material name="tire_black"/>
+      </visual>
+      <collision>
+        <geometry><sphere radius="0.025"/></geometry>
+      </collision>
+      <inertial>
+        <mass value="0.05"/>
+        <inertia ixx="1e-5" ixy="0" ixz="0" iyy="1e-5" iyz="0" izz="1e-5"/>
+      </inertial>
+    </link>
+    <joint name="${name}_joint" type="continuous">
+      <origin xyz="${x} 0 0.025" rpy="0 0 0"/>
+      <parent link="base_link"/>
+      <child link="${name}"/>
+      <axis xyz="0 1 0"/>
+      <dynamics damping="0.01"/>
+    </joint>
+  </xacro:macro>
+
+  <xacro:caster name="front_caster_link" x="0.35"/>
+  <xacro:caster name="rear_caster_link" x="-0.35"/>
+
+  <!-- ============================================================ 传感器支架 -->
+  <link name="laser_link">
+    <visual>
+      <origin xyz="0 0 0.015" rpy="0 0 0"/>
+      <geometry><cylinder radius="0.038" length="0.03"/></geometry>
+      <material name="lidar_dark"/>
+    </visual>
+    <collision>
+      <origin xyz="0 0 0.015" rpy="0 0 0"/>
+      <geometry><cylinder radius="0.038" length="0.03"/></geometry>
+    </collision>
+    <inertial>
+      <origin xyz="0 0 0.015" rpy="0 0 0"/>
+      <mass value="0.15"/>
+      <inertia ixx="1e-4" ixy="0" ixz="0" iyy="1e-4" iyz="0" izz="1e-4"/>
+    </inertial>
+  </link>
+  <joint name="laser_joint" type="fixed">
+    <origin xyz="0.30 0 0.36" rpy="0 0 0"/>
+    <parent link="base_link"/>
+    <child link="laser_link"/>
+  </joint>
+
+  <link name="imu_link">
+    <visual>
+      <geometry><box size="0.04 0.04 0.02"/></geometry>
+      <material name="lidar_dark"/>
+    </visual>
+    <inertial>
+      <mass value="0.02"/>
+      <inertia ixx="1e-6" ixy="0" ixz="0" iyy="1e-6" iyz="0" izz="1e-6"/>
+    </inertial>
+  </link>
+  <joint name="imu_joint" type="fixed">
+    <origin xyz="0 0 0.20" rpy="0 0 0"/>
+    <parent link="base_link"/>
+    <child link="imu_link"/>
+  </joint>
+
+  <xacro:if value="$(arg enable_camera)">
+    <link name="camera_link">
+      <visual>
+        <geometry><box size="0.03 0.09 0.03"/></geometry>
+        <material name="lidar_dark"/>
+      </visual>
+      <inertial>
+        <mass value="0.05"/>
+        <inertia ixx="1e-5" ixy="0" ixz="0" iyy="1e-5" iyz="0" izz="1e-5"/>
+      </inertial>
+    </link>
+    <joint name="camera_joint" type="fixed">
+      <origin xyz="${body_length/2 - 0.02} 0 0.24" rpy="0 0 0"/>
+      <parent link="base_link"/>
+      <child link="camera_link"/>
+    </joint>
+  </xacro:if>
+
+  <!-- ============================================================ Gazebo 摩擦 -->
+  <gazebo reference="left_wheel_link">
+    <mu1>0.9</mu1><mu2>0.9</mu2>
+  </gazebo>
+  <gazebo reference="right_wheel_link">
+    <mu1>0.9</mu1><mu2>0.9</mu2>
+  </gazebo>
+  <gazebo reference="front_caster_link">
+    <mu1>0.02</mu1><mu2>0.02</mu2>
+  </gazebo>
+  <gazebo reference="rear_caster_link">
+    <mu1>0.02</mu1><mu2>0.02</mu2>
+  </gazebo>
+
+  <!-- ============================================================ 传感器 -->
+  <gazebo reference="base_link">
+    <sensor name="chassis_contact" type="contact">
+      <always_on>true</always_on>
+      <update_rate>0</update_rate>
+      <topic>/chassis_contacts</topic>
+      <contact><collision>base_link_collision</collision></contact>
+    </sensor>
+  </gazebo>
+  <gazebo reference="laser_link">
+    <sensor name="lidar" type="gpu_lidar">
+      <topic>/scan_raw</topic>
+      <update_rate>10</update_rate>
+      <always_on>true</always_on>
+      <visualize>false</visualize>
+      <lidar>
+        <scan>
+          <horizontal>
+            <!-- 前向 180°：与真车一致，车尾是盲区（所以 BackUp 属于盲倒，见 pm 27 §2） -->
+            <samples>360</samples>
+            <resolution>1</resolution>
+            <min_angle>${-pi * lidar_fov_deg / 360.0}</min_angle>
+            <max_angle>${pi * lidar_fov_deg / 360.0}</max_angle>
+          </horizontal>
+        </scan>
+        <range>
+          <min>0.12</min>
+          <max>12.0</max>
+          <resolution>0.01</resolution>
+        </range>
+        <noise>
+          <type>gaussian</type>
+          <mean>0.0</mean>
+          <stddev>0.01</stddev>
+        </noise>
+      </lidar>
+    </sensor>
+  </gazebo>
+
+  <gazebo reference="imu_link">
+    <sensor name="imu" type="imu">
+      <topic>/imu_raw</topic>
+      <update_rate>100</update_rate>
+      <always_on>true</always_on>
+      <imu>
+        <angular_velocity>
+          <x><noise type="gaussian"><mean>0.0</mean><stddev>2e-4</stddev></noise></x>
+          <y><noise type="gaussian"><mean>0.0</mean><stddev>2e-4</stddev></noise></y>
+          <z><noise type="gaussian"><mean>0.0</mean><stddev>2e-4</stddev></noise></z>
+        </angular_velocity>
+        <linear_acceleration>
+          <x><noise type="gaussian"><mean>0.0</mean><stddev>1.7e-2</stddev></noise></x>
+          <y><noise type="gaussian"><mean>0.0</mean><stddev>1.7e-2</stddev></noise></y>
+          <z><noise type="gaussian"><mean>0.0</mean><stddev>1.7e-2</stddev></noise></z>
+        </linear_acceleration>
+      </imu>
+    </sensor>
+  </gazebo>
+
+  <xacro:if value="$(arg enable_camera)">
+    <gazebo reference="camera_link">
+      <sensor name="camera" type="camera">
+        <topic>/camera/image_raw</topic>
+        <update_rate>10</update_rate>
+        <always_on>true</always_on>
+        <visualize>false</visualize>
+        <camera>
+          <horizontal_fov>1.2</horizontal_fov>
+          <image><width>320</width><height>240</height><format>R8G8B8</format></image>
+          <clip><near>0.05</near><far>20.0</far></clip>
+        </camera>
+      </sensor>
+    </gazebo>
+  </xacro:if>
+
+  <!-- ============================================================ 仿真系统插件 -->
+  <gazebo>
+    <plugin filename="gz-sim-sensors-system" name="gz::sim::systems::Sensors">
+      <render_engine>ogre2</render_engine>
+    </plugin>
+    <plugin filename="gz-sim-imu-system" name="gz::sim::systems::Imu"/>
+    <plugin filename="gz-sim-joint-state-publisher-system" name="gz::sim::systems::JointStatePublisher">
+      <topic>/joint_states</topic>
+    </plugin>
+    <plugin filename="gz-sim-diff-drive-system" name="gz::sim::systems::DiffDrive">
+      <left_joint>left_wheel_joint</left_joint>
+      <right_joint>right_wheel_joint</right_joint>
+      <wheel_separation>${wheel_separation}</wheel_separation>
+      <wheel_radius>${wheel_radius}</wheel_radius>
+      <max_linear_velocity>${max_linear_velocity}</max_linear_velocity>
+      <max_angular_velocity>${max_angular_velocity}</max_angular_velocity>
+      <max_linear_acceleration>$(arg max_lin_acc)</max_linear_acceleration>
+      <max_angular_acceleration>$(arg max_ang_acc)</max_angular_acceleration>
+      <topic>/cmd_vel</topic>
+      <odom_topic>/odom_raw</odom_topic>
+      <odom_publish_frequency>50</odom_publish_frequency>
+      <frame_id>odom</frame_id>
+      <child_frame_id>base_footprint</child_frame_id>
+    </plugin>
+    <!-- 真值位姿（打滑测量用）：/world/<world>/pose/info -> tf2_msgs/TFMessage
+         /odom 是轮速积分，看不到打滑；这个插件给仿真真值，两者对比才能量化 slip。 -->
+    <plugin filename="gz-sim-pose-publisher-system" name="gz::sim::systems::PosePublisher">
+      <publish_link_pose>false</publish_link_pose>
+      <publish_model_pose>true</publish_model_pose>
+      <publish_visual_pose>false</publish_visual_pose>
+    </plugin>
+  </gazebo>
+</robot>

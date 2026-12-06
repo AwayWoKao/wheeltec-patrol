@@ -1,0 +1,29 @@
+<root BTCPP_format="4" main_tree_to_execute="MainTree">
+  <BehaviorTree ID="MainTree">
+    <Fallback>
+      <PipelineSequence name="NormalNavigation">
+        <RateController hz="1.0">
+          <ComputePathToPose goal="{goal}" path="{path}" planner_id="Lattice" error_code_id="{compute_path_error_code}"/>
+        </RateController>
+        <FollowPath path="{path}" controller_id="FollowPath" goal_checker_id="general_goal_checker" error_code_id="{follow_path_error_code}"/>
+      </PipelineSequence>
+      <Sequence name="WestDoorFallback">
+        <S300WestDoor goal="{goal}" entry_pose="{door_entry}"/>
+        <RetryUntilSuccessful num_attempts="2">
+          <Sequence>
+            <ComputePathToPose goal="{door_entry}" path="{approach_path}" planner_id="Lattice" error_code_id="{compute_path_error_code}"/>
+            <FollowPath path="{approach_path}" controller_id="FollowPath" goal_checker_id="west_entry_checker" error_code_id="{follow_path_error_code}"/>
+            <Wait wait_duration="0.4"/>
+            <S300WestDoor entry="{door_entry}" check_clearance="true" door_path="{door_path}"/>
+          </Sequence>
+        </RetryUntilSuccessful>
+        <FollowPath path="{door_path}" controller_id="WestCross" goal_checker_id="west_exit_checker" error_code_id="{follow_path_error_code}"/>
+        <!-- Follow a valid exit plan once. RPP checks for collisions throughout. -->
+        <Sequence name="FinishAfterWestDoor">
+          <ComputePathToPose goal="{goal}" path="{path}" planner_id="Lattice" error_code_id="{compute_path_error_code}"/>
+          <FollowPath path="{path}" controller_id="FollowPath" goal_checker_id="general_goal_checker" error_code_id="{follow_path_error_code}"/>
+        </Sequence>
+      </Sequence>
+    </Fallback>
+  </BehaviorTree>
+</root>

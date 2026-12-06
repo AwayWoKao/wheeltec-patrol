@@ -1,0 +1,59 @@
+<!--
+  巡逻用行为树（依据 pm: 28-恢复与脱困 §R7/R8、27-导航调参 §8）
+
+  与 Nav2 自带 navigate_to_pose_w_replanning_and_recovery.xml 的差异：
+    1. 全局规划器默认用 PatrolPlanner（自定义，见 s300_planner）
+    2. Wait 5.0 → 1.0 s            （pm R7：BT 里 5 s 的等待最拖时间）
+    3. BackUp 0.30 → 0.15 m       （pm R7：雷达只有前向约 160°，盲倒越短越好）
+    4. 恢复顺序 Spin 优先、BackUp 其次（pm 27 §8：被挡先转后倒）
+    5. RecoveryNode 重试 6 → 4    （pm 27 §8：少空转）
+    6. Spin 1.57 → 3.14 rad       （pm 27 §8：转一圈扫清视野再走）
+-->
+<root BTCPP_format="4" main_tree_to_execute="MainTree">
+  <BehaviorTree ID="MainTree">
+    <RecoveryNode number_of_retries="4" name="NavigateRecovery">
+      <PipelineSequence name="NavigateWithReplanning">
+        <!-- 默认走 RotationShim：路径在车后时先 spin 对齐，再交给 DWB -->
+        <ControllerSelector selected_controller="{selected_controller}" default_controller="RotationShim" topic_name="controller_selector"/>
+        <!-- 2026-12-02 换 SmacPlanner2D：同段窄通道车体间隙 0.00 -> 0.32 m，路径只长 0.1 m。
+             PatrolPlanner 仍加载在 planner_plugins 里，可用 /planner_selector 切回。 -->
+        <PlannerSelector selected_planner="{selected_planner}" default_planner="Smac2D" topic_name="planner_selector"/>
+        <RateController hz="1.0">
+          <RecoveryNode number_of_retries="1" name="ComputePathToPose">
+            <ComputePathToPose goal="{goal}" path="{path}" planner_id="{selected_planner}" error_code_id="{compute_path_error_code}"/>
+            <Sequence>
+              <WouldAPlannerRecoveryHelp error_code="{compute_path_error_code}"/>
+              <ClearEntireCostmap name="ClearGlobalCostmap-Context" service_name="global_costmap/clear_entirely_global_costmap"/>
+            </Sequence>
+          </RecoveryNode>
+        </RateController>
+        <RecoveryNode number_of_retries="1" name="FollowPath">
+          <FollowPath path="{path}" controller_id="{selected_controller}" error_code_id="{follow_path_error_code}"/>
+          <Sequence>
+            <WouldAControllerRecoveryHelp error_code="{follow_path_error_code}"/>
+            <!-- 不清局部代价图：清了就把雷达已经扫过、现在在车后盲区里的障碍忘了，
+                 倒车/脱困时直接撞上去。只清全局（规划用）。 -->
+          </Sequence>
+        </RecoveryNode>
+      </PipelineSequence>
+      <Sequence>
+        <Fallback>
+          <WouldAControllerRecoveryHelp error_code="{follow_path_error_code}"/>
+          <WouldAPlannerRecoveryHelp error_code="{compute_path_error_code}"/>
+        </Fallback>
+        <ReactiveFallback name="RecoveryFallback">
+          <GoalUpdated/>
+          <RoundRobin name="RecoveryActions">
+            <Sequence name="ClearingActions">
+              <!-- 同上：只清全局，保住局部代价图里车后已扫到的障碍 -->
+              <ClearEntireCostmap name="ClearGlobalCostmap-Subtree" service_name="global_costmap/clear_entirely_global_costmap"/>
+            </Sequence>
+            <Spin spin_dist="3.14" error_code_id="{spin_error_code}"/>
+            <BackUp backup_dist="0.15" backup_speed="0.15" error_code_id="{backup_code_id}"/>
+            <Wait wait_duration="1.0"/>
+          </RoundRobin>
+        </ReactiveFallback>
+      </Sequence>
+    </RecoveryNode>
+  </BehaviorTree>
+</root>
