@@ -8,7 +8,12 @@
 
 #include "behaviortree_cpp/bt_factory.h"
 #include "nav2_msgs/action/back_up.hpp"
+#include "nav2_msgs/msg/collision_monitor_state.hpp"
+#include "nav_msgs/msg/odometry.hpp"
 #include "nav2_msgs/action/drive_on_heading.hpp"
+#include "nav2_msgs/action/follow_path.hpp"
+#include "nav_msgs/msg/path.hpp"
+#include "geometry_msgs/msg/pose_stamped.hpp"
 #include "nav2_msgs/action/spin.hpp"
 #include "nav2_msgs/srv/clear_entire_costmap.hpp"
 #include "nav_msgs/msg/occupancy_grid.hpp"
@@ -23,6 +28,7 @@ using namespace std::chrono_literals;
 using BackUp = nav2_msgs::action::BackUp;
 using DriveOnHeading = nav2_msgs::action::DriveOnHeading;
 using Spin = nav2_msgs::action::Spin;
+using FollowPath = nav2_msgs::action::FollowPath;
 using ClearCostmap = nav2_msgs::srv::ClearEntireCostmap;
 using Grid = nav_msgs::msg::OccupancyGrid;
 
@@ -60,6 +66,7 @@ public:
     back_up_cli_ = rclcpp_action::create_client<BackUp>(node_, "backup");
     forward_cli_ = rclcpp_action::create_client<DriveOnHeading>(node_, "drive_on_heading");
     spin_cli_ = rclcpp_action::create_client<Spin>(node_, "spin");
+    follow_cli_ = rclcpp_action::create_client<FollowPath>(node_, "follow_path");
     clear_cli_ = node_->create_client<ClearCostmap>(
       "global_costmap/clear_entirely_global_costmap");
   }
@@ -76,6 +83,9 @@ public:
       BT::InputPort<double>("forward_speed", 0.08, "Forward nudge speed (m/s)"),
       BT::InputPort<double>("spin_angle", 1.57, "Post-escape spin (rad)"),
       BT::InputPort<double>("spin_clearance", 0.50, "Free radius needed to spin (m)"),
+      BT::InputPort<double>("staging_dist", 1.20, "Preferred retreat distance (m)"),
+      BT::InputPort<double>("staging_max_cost", 200.0, "Max footprint cost at staging pose"),
+      BT::InputPort<double>("staging_speed", 0.15, "Retreat speed (m/s)"),
       BT::InputPort<double>("timeout", 60.0, "Whole escape timeout (s)")};
   }
 
@@ -162,6 +172,7 @@ public:
           RCLCPP_INFO(node_->get_logger(),
             "escape done: backed %.2f m, contact %s; replanning",
             backed_, contacted_.load() ? "yes" : "no");
+          stage_to_open_space();
           return BT::NodeStatus::SUCCESS;
         }
       default:
@@ -266,6 +277,102 @@ private:
     return false;
   }
 
+  // Retreat to the nearest pose whose whole footprint is out of the inflated
+  // band, so the normal pipeline can replan from open space. Uses EscapeFlow
+  // (RPP) on a straight path: DWB refuses to move from a high-cost pocket.
+  bool stage_to_open_space()
+  {
+    const double max_cost = getInput<double>("staging_max_cost").value();
+    const double speed = getInput<double>("staging_speed").value();
+    geometry_msgs::msg::TransformStamped tf;
+    try {
+      tf = tf_->lookupTransform("map", "base_footprint", tf2::TimePointZero);
+    } catch (const tf2::TransformException & e) {
+      RCLCPP_WARN(node_->get_logger(), "staging: no map pose (%s)", e.what());
+      return false;
+    }
+    const double x0 = tf.transform.translation.x;
+    const double y0 = tf.transform.translation.y;
+    const double yaw0 = std::atan2(
+      2.0 * (tf.transform.rotation.w * tf.transform.rotation.z),
+      1.0 - 2.0 * tf.transform.rotation.z * tf.transform.rotation.z);
+    const double want = getInput<double>("staging_dist").value();
+    const double dists[3] = {want, want * 0.7, want * 1.4};
+    double best_cost = 1e9, bx = 0.0, by = 0.0;
+    bool found = false;
+    for (int k = 0; k < 3; ++k) {
+      for (int i = 0; i < 12; ++i) {
+        const double ang = yaw0 + i * M_PI / 6.0;
+        const double cx = x0 + dists[k] * std::cos(ang);
+        const double cy = y0 + dists[k] * std::sin(ang);
+        const double c = footprint_cost(cx, cy, ang);
+        if (c > max_cost || !line_clear(x0, y0, cx, cy)) {continue;}
+        if (c < best_cost) {best_cost = c; bx = cx; by = cy; found = true;}
+      }
+      if (found) {break;}
+    }
+    if (!found) {
+      RCLCPP_WARN(node_->get_logger(), "staging: no free pose within %.1f m", want * 1.4);
+      return false;
+    }
+    RCLCPP_INFO(node_->get_logger(),
+      "staging: retreating to (%.2f, %.2f), cost %.0f", bx, by, best_cost);
+    nav_msgs::msg::Path path;
+    path.header.frame_id = "map";
+    path.header.stamp = node_->now();
+    for (int i = 0; i <= 20; ++i) {
+      geometry_msgs::msg::PoseStamped p;
+      p.header = path.header;
+      p.pose.position.x = x0 + (bx - x0) * i / 20.0;
+      p.pose.position.y = y0 + (by - y0) * i / 20.0;
+      p.pose.orientation = tf.transform.rotation;
+      path.poses.push_back(p);
+    }
+    FollowPath::Goal goal;
+    goal.path = path;
+    goal.controller_id = "EscapeFlow";
+    goal.goal_checker_id = "general_goal_checker";
+    const bool ok = run_action<FollowPath>(follow_cli_, goal, &follow_handle_, 20.0);
+    RCLCPP_INFO(node_->get_logger(), "staging: %s", ok ? "done" : "failed");
+    return ok;
+  }
+
+  int cost_at(double x, double y)
+  {
+    if (!grid_ || grid_->info.resolution <= 0.0) {return 0;}
+    const auto & o = grid_->info.origin.position;
+    const double d = grid_->info.resolution;
+    const int col = static_cast<int>(std::floor((x - o.x) / d));
+    const int row = static_cast<int>(std::floor((y - o.y) / d));
+    if (col < 0 || row < 0 || col >= static_cast<int>(grid_->info.width) ||
+      row >= static_cast<int>(grid_->info.height)) {return 1000;}
+    return grid_->data[row * grid_->info.width + col];
+  }
+
+  double footprint_cost(double x, double y, double yaw)
+  {
+    const double c = std::cos(yaw), s = std::sin(yaw);
+    double mx = 0.0;
+    for (int i = -4; i <= 4; ++i) {
+      for (int j = -3; j <= 3; ++j) {
+        const double dx = i * 0.10, dy = j * 0.10;
+        mx = std::max(mx, static_cast<double>(cost_at(x + c * dx - s * dy, y + s * dx + c * dy)));
+      }
+    }
+    return mx;
+  }
+
+  bool line_clear(double x0, double y0, double x1, double y1)
+  {
+    const double len = std::hypot(x1 - x0, y1 - y0);
+    const int n = std::max(2, static_cast<int>(len / 0.05));
+    for (int i = 0; i <= n; ++i) {
+      const double t = static_cast<double>(i) / n;
+      if (cost_at(x0 + (x1 - x0) * t, y0 + (y1 - y0) * t) >= 100) {return false;}
+    }
+    return true;
+  }
+
   bool do_backup(double dist)
   {
     BackUp::Goal goal;
@@ -300,6 +407,8 @@ private:
   rclcpp_action::Client<BackUp>::SharedPtr back_up_cli_;
   rclcpp_action::Client<DriveOnHeading>::SharedPtr forward_cli_;
   rclcpp_action::Client<Spin>::SharedPtr spin_cli_;
+  rclcpp_action::Client<FollowPath>::SharedPtr follow_cli_;
+  rclcpp_action::ClientGoalHandle<FollowPath>::SharedPtr follow_handle_;
   rclcpp::Client<ClearCostmap>::SharedPtr clear_cli_;
   rclcpp_action::ClientGoalHandle<BackUp>::SharedPtr back_handle_;
   rclcpp_action::ClientGoalHandle<DriveOnHeading>::SharedPtr fwd_handle_;
@@ -317,6 +426,116 @@ private:
   std::atomic<bool> stalled_{false};
   std::atomic<bool> halt_{false};
 };
+
+// Turns "commanded to move but physically frozen" into a FollowPath failure so
+// the escape branch runs in seconds instead of waiting for the 30 s checker.
+class StallGuard : public BT::ControlNode
+{
+public:
+  StallGuard(const std::string & name, const BT::NodeConfig & config)
+  : BT::ControlNode(name, config)
+  {
+    static std::atomic<int> seq{0};
+    node_ = std::make_shared<rclcpp::Node>("s300_stall_guard_" + std::to_string(seq++));
+    executor_.add_node(node_);
+    odom_sub_ = node_->create_subscription<nav_msgs::msg::Odometry>(
+      "odom", rclcpp::QoS(20),
+      [this](nav_msgs::msg::Odometry::ConstSharedPtr msg) {
+        last_x_ = msg->pose.pose.position.x;
+        last_y_ = msg->pose.pose.position.y;
+        const auto & q = msg->pose.pose.orientation;
+        last_yaw_ = std::atan2(2.0 * (q.w * q.z + q.x * q.y),
+          1.0 - 2.0 * (q.y * q.y + q.z * q.z));
+        have_odom_ = true;
+      });
+    monitor_sub_ = node_->create_subscription<nav2_msgs::msg::CollisionMonitorState>(
+      "collision_monitor_state", rclcpp::QoS(10),
+      [this](nav2_msgs::msg::CollisionMonitorState::ConstSharedPtr msg) {
+        monitor_stop_ = msg->action_type == 0;
+      });
+  }
+
+  static BT::PortsList providedPorts()
+  {
+    return {
+      BT::InputPort<double>("window", 2.0, "Observation window (s)"),
+      BT::InputPort<double>("min_move", 0.015, "Translation below this = frozen (m)"),
+      BT::InputPort<double>("min_turn", 0.03, "Yaw change below this = frozen (rad)"),
+      BT::InputPort<int>("strikes", 2, "Consecutive windows before failing")};
+  }
+
+  BT::NodeStatus tick() override
+  {
+    if (children_nodes_.size() != 1) {
+      throw BT::RuntimeError("S300StallGuard expects exactly one child");
+    }
+    const auto st = children_nodes_[0]->executeTick();
+    if (st != BT::NodeStatus::RUNNING) {
+      resetChildren();
+      strikes_now_ = 0;
+      return st;
+    }
+    if (frozen()) {
+      if (++strikes_now_ >= getInput<int>("strikes").value()) {
+        RCLCPP_WARN(node_->get_logger(), "stall guard tripped, aborting FollowPath");
+        strikes_now_ = 0;
+        haltChild(0);
+        return BT::NodeStatus::FAILURE;
+      }
+    } else {
+      strikes_now_ = 0;
+    }
+    return BT::NodeStatus::RUNNING;
+  }
+
+private:
+  bool frozen()
+  {
+    executor_.spin_some(0ms);
+    if (!have_odom_) {return false;}
+    const double window = getInput<double>("window").value();
+    if (monitor_stop_) {
+      strikes_now_ = 0;
+      anchor_valid_ = false;
+      return false;
+    }
+    const auto now = node_->now();
+    if (!anchor_valid_) {
+      anchor_x_ = last_x_; anchor_y_ = last_y_; anchor_yaw_ = last_yaw_;
+      anchor_time_ = now;
+      anchor_valid_ = true;
+      return false;
+    }
+    if ((now - anchor_time_).seconds() < window) {return false;}
+    const double moved = std::hypot(last_x_ - anchor_x_, last_y_ - anchor_y_);
+    const double turned = std::abs(std::atan2(
+      std::sin(last_yaw_ - anchor_yaw_), std::cos(last_yaw_ - anchor_yaw_)));
+    anchor_x_ = last_x_; anchor_y_ = last_y_; anchor_yaw_ = last_yaw_;
+    anchor_time_ = now;
+    const bool still = moved < getInput<double>("min_move").value() &&
+      turned < getInput<double>("min_turn").value();
+    if (still) {
+      RCLCPP_INFO(node_->get_logger(), "stall window: moved %.3f m turned %.3f rad",
+        moved, turned);
+    }
+    return still;
+  }
+
+  rclcpp::Node::SharedPtr node_;
+  rclcpp::executors::SingleThreadedExecutor executor_;
+  rclcpp::Subscription<nav_msgs::msg::Odometry>::SharedPtr odom_sub_;
+  rclcpp::Subscription<nav2_msgs::msg::CollisionMonitorState>::SharedPtr monitor_sub_;
+  double last_x_{0}, last_y_{0}, last_yaw_{0};
+  double anchor_x_{0}, anchor_y_{0}, anchor_yaw_{0};
+  rclcpp::Time anchor_time_{0, 0, RCL_ROS_TIME};
+  bool have_odom_{false}, anchor_valid_{false}, monitor_stop_{false};
+  int strikes_now_{0};
+};
+
 }  // namespace
 
-BT_REGISTER_NODES(factory) {factory.registerNodeType<Escape>("S300Escape");}
+BT_REGISTER_NODES(factory)
+{
+  factory.registerNodeType<Escape>("S300Escape");
+  factory.registerNodeType<StallGuard>("S300StallGuard");
+}

@@ -160,14 +160,30 @@ controller_server:
     # 路径在车后/大角度偏差时先原地 spin 对齐，再交给 DWB（2026-12-02）
     # Nav2 的 RotationShim 用「插件类型」实例化主控制器，并用 shim 自己的名字
     # configure 它，所以 DWB 参数必须写在 RotationShim 这一段下面（不是 FollowPath）。
-    controller_plugins: ["RotationShim"]
+    controller_plugins: ["RotationShim", "EscapeFlow"]
 
     progress_checker:
       plugin: "nav2_controller::SimpleProgressChecker"
       # 原地转向不算"位移"，12 s 窗口会在终点转身上反复误杀（实测 4 连 abort）。
       # 放宽到 30 s，并要求 0.20 m，给转身留出余量。
       required_movement_radius: 0.20
-      movement_time_allowance: 30.0
+      movement_time_allowance: 8.0
+    EscapeFlow:
+      plugin: "nav2_regulated_pure_pursuit_controller::RegulatedPurePursuitController"
+      desired_linear_vel: 0.15
+      lookahead_dist: 0.45
+      min_lookahead_dist: 0.25
+      max_lookahead_dist: 0.5
+      use_velocity_scaled_lookahead_dist: false
+      use_collision_detection: false
+      use_regulated_linear_velocity_scaling: false
+      use_cost_regulated_linear_velocity_scaling: false
+      use_rotate_to_heading: false
+      max_angular_accel: 2.0
+      allow_reversing: false
+      max_robot_pose_search_dist: 10.0
+      use_interpolation: true
+      transform_tolerance: 0.3
     general_goal_checker:
       plugin: "nav2_controller::SimpleGoalChecker"
       stateful: true
