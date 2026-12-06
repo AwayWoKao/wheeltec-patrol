@@ -22,6 +22,9 @@ class StallDetectorNode(Node):
         self.declare_parameter('stall_seconds', 0.30)
         self.declare_parameter('stall_hold_seconds', 0.50)
         self.declare_parameter('stall_enabled', True)
+        self.declare_parameter('stall_disp_seconds', 2.0)
+        self.declare_parameter('stall_disp_min_m', 0.015)
+        self.declare_parameter('stall_disp_min_rad', 0.03)
         self.declare_parameter('cmd_vel_topic', '/cmd_vel')
         self.declare_parameter('odom_topic', '/odom_combined')
         self.declare_parameter('publish_hz', 20.0)
@@ -34,6 +37,9 @@ class StallDetectorNode(Node):
             stall_seconds=get('stall_seconds'),
             hold_seconds=get('stall_hold_seconds'),
             enabled=bool(get('stall_enabled')),
+            disp_seconds=get('stall_disp_seconds'),
+            disp_min_m=get('stall_disp_min_m'),
+            disp_min_rad=get('stall_disp_min_rad'),
         )
         self._cmd = (0.0, 0.0)
         self._act = (0.0, 0.0)
@@ -47,7 +53,12 @@ class StallDetectorNode(Node):
         self._cmd = (msg.linear.x, msg.angular.z)
 
     def _on_odom(self, msg):
+        import math
         self._act = (msg.twist.twist.linear.x, msg.twist.twist.angular.z)
+        p = msg.pose.pose.position
+        q = msg.pose.pose.orientation
+        yaw = math.atan2(2.0 * (q.w * q.z + q.x * q.y), 1.0 - 2.0 * (q.y * q.y + q.z * q.z))
+        self._detector.record_pose(p.x, p.y, yaw, self.get_clock().now().nanoseconds / 1e9)
 
     def _tick(self):
         now = self.get_clock().now().nanoseconds / 1e9
