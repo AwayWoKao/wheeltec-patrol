@@ -1,0 +1,17 @@
+[Unit]
+Description=s300_nav Nav2 + escape BT (real robot)
+# 与生产栈互斥：两者都会起底盘和 Nav2，不能同时跑
+Conflicts=gdut-navigation.service
+After=network.target
+
+[Service]
+Type=simple
+Restart=on-failure
+RestartSec=5
+Environment="HOME=/home/gdut"
+ExecStart=/bin/bash -lc '. /opt/ros/jazzy/setup.bash && . /home/gdut/ros2_ws/install/setup.bash && exec ros2 launch s300_nav real_bringup.launch.py'
+StandardOutput=append:/home/gdut/ros2_ws/log/s300_nav.log
+StandardError=append:/home/gdut/ros2_ws/log/s300_nav.log
+
+[Install]
+WantedBy=default.target

@@ -4,7 +4,7 @@
   <name>gdut_patrol</name>
   <version>0.1.0</version>
   <description>Web-based waypoint editor and patrol scheduler for Gdut Nav2.</description>
-  <maintainer email="gdut@localhost">gdut</maintainer>
+  <maintainer email="gdut@example.com">gdut</maintainer>
   <license>MIT</license>
 
   <depend>rclpy</depend>
