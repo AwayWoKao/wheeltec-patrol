@@ -1,0 +1,71 @@
+"""堵转检测节点：/cmd_vel + /odom_combined -> /stall_event (std_msgs/Bool)。
+
+用法： ros2 run gdut_patrol stall_detector
+参数： stall_cmd_linear_min / stall_cmd_angular_min / stall_ratio /
+      stall_seconds / stall_hold_seconds / stall_enabled
+"""
+import rclpy
+from geometry_msgs.msg import Twist
+from nav_msgs.msg import Odometry
+from rclpy.node import Node
+from std_msgs.msg import Bool
+
+from .stall_detector import StallDetector
+
+
+class StallDetectorNode(Node):
+    def __init__(self):
+        super().__init__('stall_detector')
+        self.declare_parameter('stall_cmd_linear_min', 0.05)
+        self.declare_parameter('stall_cmd_angular_min', 0.30)
+        self.declare_parameter('stall_ratio', 0.25)
+        self.declare_parameter('stall_seconds', 0.30)
+        self.declare_parameter('stall_hold_seconds', 0.50)
+        self.declare_parameter('stall_enabled', True)
+        self.declare_parameter('cmd_vel_topic', '/cmd_vel')
+        self.declare_parameter('odom_topic', '/odom_combined')
+        self.declare_parameter('publish_hz', 20.0)
+
+        get = lambda name: self.get_parameter(name).value  # noqa: E731
+        self._detector = StallDetector(
+            cmd_linear_min=get('stall_cmd_linear_min'),
+            cmd_angular_min=get('stall_cmd_angular_min'),
+            ratio=get('stall_ratio'),
+            stall_seconds=get('stall_seconds'),
+            hold_seconds=get('stall_hold_seconds'),
+            enabled=bool(get('stall_enabled')),
+        )
+        self._cmd = (0.0, 0.0)
+        self._act = (0.0, 0.0)
+        self.create_subscription(Twist, get('cmd_vel_topic'), self._on_cmd, 10)
+        self.create_subscription(Odometry, get('odom_topic'), self._on_odom, 20)
+        self._pub = self.create_publisher(Bool, '/stall_event', 10)
+        self._timer = self.create_timer(1.0 / float(get('publish_hz')), self._tick)
+        self.get_logger().info('堵转检测已启动（/cmd_vel vs /odom_combined -> /stall_event）')
+
+    def _on_cmd(self, msg):
+        self._cmd = (msg.linear.x, msg.angular.z)
+
+    def _on_odom(self, msg):
+        self._act = (msg.twist.twist.linear.x, msg.twist.twist.angular.z)
+
+    def _tick(self):
+        now = self.get_clock().now().nanoseconds / 1e9
+        value = self._detector.update(self._cmd[0], self._cmd[1],
+                                      self._act[0], self._act[1], now)
+        self._pub.publish(Bool(data=bool(value)))
+
+
+def main(args=None):
+    rclpy.init(args=args)
+    node = StallDetectorNode()
+    try:
+        rclpy.spin(node)
+    except (KeyboardInterrupt, Exception):
+        pass
+    finally:
+        node.destroy_node()
+        try:
+            rclpy.shutdown()
+        except Exception:
+            pass

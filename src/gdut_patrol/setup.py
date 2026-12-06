@@ -26,6 +26,7 @@ setup(
     entry_points={
         'console_scripts': [
             'patrol_server = gdut_patrol.patrol_node:main',
+            'stall_detector = gdut_patrol.stall_detector_node:main',
         ],
     },
 )
