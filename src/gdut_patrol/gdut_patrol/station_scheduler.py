@@ -254,10 +254,14 @@ class StationScheduler(object):
             # 停在点上等确认，而 acknowledge()/force_complete() 都只认非终态作业，
             # 于是没有任何入口能放行 —— 车永久占住队列（2026-09-28 修的 bug）。
             if job.get('force_cancel'):
+                qr_target = runtime.pickup_qr_target()
                 # 管理端取消：连导航一起撤掉，车停下、队列继续。到站保持也一并
                 # 解除（cancel() 会清 holding），所以这也是"卡在点上"的逃生口。
                 try:
-                    runtime.cancel()
+                    if qr_target is not None:
+                        runtime.cancel_qr_hold(qr_target)
+                    else:
+                        runtime.cancel()
                 except RuntimeError as error:
                     self._finish_job(
                         job, 'aborted', str(error), reset_counts=False)
@@ -265,7 +269,7 @@ class StationScheduler(object):
                 self._finish_job(
                     job, 'aborted', '管理员已取消（车已停止前往）',
                     reset_counts=False)
-                return
+                return qr_target is not None
             # 工位端撤回：车已上路，只提示，保留作业为进行中，让正常的到达/确认
             # 链路继续可用（工位端界面本来也不允许对已派发作业点撤回）。
             job['notice'] = '小车已在前往途中，无法撤回；如需提前结束请用「强制完成」'
@@ -414,10 +418,12 @@ class StationScheduler(object):
                 return self._job_view(job)
         raise StationError('当前没有等待确认的叫车任务')
 
-    def force_complete(self, job_id):
+    def force_complete(self, job_id, pickup_target=None):
         with self._lock:
             for job in self._jobs:
                 if job['id'] == job_id and job['phase'] not in TERMINAL_PHASES:
+                    if pickup_target and job['mission_id'] == pickup_target[0]:
+                        raise StationError('等待物资二维码核验，不能强制完成')
                     job['manual_complete'] = True
                     return self._job_view(job)
         raise StationError('作业不存在或已结束')
@@ -442,6 +448,8 @@ class StationScheduler(object):
             ready = self._store.ready_points(station, index)
             jobs = self._active_jobs(station_id)
             job = jobs[0] if jobs else None
+            qr_target = self._runtime_view.get('pickup_qr_target')
+            qr_waiting = bool(job and qr_target and job['mission_id'] == qr_target[0])
             if job is None:
                 phase = 'ready' if ready else 'idle'
             else:
@@ -502,13 +510,13 @@ class StationScheduler(object):
                 'job': self._job_view(job) if job else None,
                 'queue_position': position,
                 'shared_notice': shared,
-                'hold_timeout_seconds': (self._hold_timeout or None),
+                'hold_timeout_seconds': None if qr_waiting else (self._hold_timeout or None),
                 'hold_remaining_seconds': (
                     max(0.0, self._hold_timeout - (self._now() - job['arrived_at']))
                     if (job and job['phase'] == 'arrived'
                         and job.get('arrived_at') is not None
-                        and self._hold_timeout > 0) else None),
-                'can_ack': bool(job and job['phase'] == 'arrived'),
+                        and self._hold_timeout > 0 and not qr_waiting) else None),
+                'can_ack': bool(job and job['phase'] == 'arrived' and not qr_waiting),
                 'can_cancel': bool(
                     job and not job['submitted'] and not job.get('cancel_requested')),
                 'server_time': self._now(),
@@ -541,10 +549,12 @@ class StationScheduler(object):
     # ROS 线程接口
     # ------------------------------------------------------------------
 
-    def tick(self, runtime, submit):
+    def tick(self, runtime, submit, verified_pickup=None):
         with self._lock:
+            qr_cancelled = False
             now = self._now()
             snapshot = runtime.snapshot()
+            qr_target = runtime.pickup_qr_target()
             self._runtime_view = {
                 'status': snapshot.get('status'),
                 'message': snapshot.get('message'),
@@ -552,6 +562,7 @@ class StationScheduler(object):
                 'mission': snapshot.get('mission'),
                 'current_point': snapshot.get('current_point'),
                 'queue': snapshot.get('queue'),
+                'pickup_qr_target': qr_target,
             }
             active_id = self._active_mission_id(self._runtime_view)
             queued_ids = {
@@ -567,7 +578,9 @@ class StationScheduler(object):
                         if job['phase'] != 'arrived':
                             job['arrived_at'] = now
                         job['phase'] = 'arrived'
-                        job['message'] = PHASE_LABELS['arrived']
+                        job['message'] = (
+                            '等待物资二维码核验' if qr_target and qr_target[0] == job['mission_id']
+                            else PHASE_LABELS['arrived'])
                     else:
                         job['phase'] = 'navigating'
                         job['message'] = PHASE_LABELS['navigating']
@@ -583,6 +596,12 @@ class StationScheduler(object):
             # 2) 工位确认后放行；一直没人确认则超时放行，避免永久占车
             for job in list(self._jobs):
                 if job['phase'] != 'arrived':
+                    continue
+                if qr_target and qr_target[0] == job['mission_id']:
+                    if job['cancel_requested'] and job['force_cancel']:
+                        qr_cancelled = bool(self._apply_cancel(job, runtime))
+                    elif qr_target == verified_pickup and runtime.complete_pickup_qr(qr_target):
+                        self._finish_job(job, 'done', '物资二维码核验通过，计数已清零')
                     continue
                 acked = bool(job.get('manual_complete')) or all(job['acks'].values())
                 timed_out = (
@@ -626,6 +645,7 @@ class StationScheduler(object):
             self._ticks += 1
             if self._ticks % 5 == 0:
                 self._evaluate_auto()
+            return qr_cancelled
 
     def runtime_view(self):
         with self._lock:

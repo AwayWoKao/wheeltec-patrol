@@ -1,4 +1,5 @@
 import http.client
+import json
 import math
 import threading
 import time
@@ -8,6 +9,7 @@ from gdut_patrol.web_server import PatrolHttpServer, PatrolRequestHandler
 from gdut_patrol.patrol_node import (
     _normalize_yaw, _INITIAL_POSE_COVARIANCE, _amcl_status,
 )
+from gdut_patrol.pickup_qr import PickupQrSettings
 
 
 # ─────────────────────────── HTTP mock tests ───────────────────────────
@@ -115,6 +117,24 @@ def test_api_accepts_correct_token(tmp_path):
     finally:
         server.shutdown(); server.server_close(); thread.join(timeout=2)
 
+
+def test_pickup_qr_switch_is_admin_only_and_defaults_off(tmp_path):
+    server, thread, controller = start_server(tmp_path)
+    settings = PickupQrSettings(tmp_path / 'pickup-qr.json')
+    controller.pickup_qr_settings = lambda _payload: settings.snapshot()
+    controller.save_pickup_qr_settings = settings.save
+    path = '/api/settings/pickup-qr'
+    headers = {'Authorization': 'Bearer 0123456789abcdef', 'Content-Type': 'application/json'}
+    try:
+        assert request(server, 'PUT', path, body=b'{"enabled":true}')[0] == 401
+        status, body = request(server, 'GET', path, headers=headers)
+        assert status == 200 and json.loads(body)['enabled'] is False
+        status, body = request(server, 'PUT', path, b'{"enabled":true}', headers)
+        assert status == 200 and json.loads(body)['enabled'] is True
+        status, body = request(server, 'PUT', path, b'{"enabled":false}', headers)
+        assert status == 200 and json.loads(body)['enabled'] is False
+    finally:
+        server.shutdown(); server.server_close(); thread.join(timeout=2)
 
 # ── 2. Original restored tests: unauthorised mission start ──
 

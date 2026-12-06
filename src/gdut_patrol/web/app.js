@@ -30,7 +30,7 @@
     showDisplay: true,
   };
   const statusLabels = {
-    idle: '空闲', running: '准备中', navigating: '导航中', waiting: '停留中',
+    idle: '空闲', running: '准备中', navigating: '导航中', waiting: '停留中', holding: '到站保持',
     paused: '已暂停', pausing: '暂停中', cancelling: '取消中', cancelled: '已取消',
     completed: '已完成', error: '异常',
   };
@@ -567,11 +567,11 @@
       state.robotPose = payload.state.robot_pose;
       $('#connectionDot').className = 'dot online';
       const nav2Online = payload.state.nav2_available;
-      const isRunning = ['running', 'navigating', 'waiting', 'pausing', 'cancelling'].includes(payload.state.status);
-      $('#connectionText').textContent = isRunning
+      const status = payload.state.status;
+      const active = ['running', 'navigating', 'waiting', 'holding', 'pausing', 'cancelling'].includes(status);
+      $('#connectionText').textContent = active
         ? (nav2Online ? 'Nav2 在线 · 巡逻中' : '服务在线 · 等待 Nav2')
         : (nav2Online ? 'Nav2 在线' : '服务在线 · 等待 Nav2');
-      const status = payload.state.status;
       $('#statusBadge').dataset.status = status;
       $('#statusBadge').textContent = statusLabels[status] || status;
       $('#statusMessage').textContent = payload.state.message;
@@ -619,14 +619,17 @@
           amclText.textContent = 'AMCL未连接';
         }
       }
-      const active = ['running', 'navigating', 'waiting', 'pausing', 'cancelling'].includes(status);
       renderLocalization(payload.state.localization, active || status === 'paused');
       renderRelocalization(payload.state.relocalization, active || status === 'paused');
       $('#startButton').disabled = active;
-      $('#pauseButton').disabled = !['running', 'navigating', 'waiting', 'paused'].includes(status);
+      $('#pauseButton').disabled = !['running', 'navigating', 'waiting', 'holding', 'paused'].includes(status);
       $('#pauseButton').textContent = status === 'paused' ? '继续' : '暂停';
-      $('#skipButton').disabled = !active;
+      $('#skipButton').disabled = !active || status === 'holding' || Boolean(
+        payload.state.mission?.patrol_qr || payload.state.mission?.pickup_qr_expected);
       $('#cancelButton').disabled = !active && status !== 'paused';
+      $('#cancelButton').textContent = payload.state.holding && (
+        payload.state.mission?.patrol_qr || payload.state.mission?.pickup_qr_expected)
+        ? '取消当前任务' : '取消任务';
       draw();
     } catch (_) {
       $('#connectionDot').className = 'dot off';

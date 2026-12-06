@@ -1,0 +1,14 @@
+/pickup_camera/usb_cam:
+  ros__parameters:
+    video_device: /dev/video0
+    camera_name: pickup_camera
+    frame_id: pickup_camera_optical_frame
+    image_width: 1280
+    image_height: 720
+    framerate: 30.0
+    pixel_format: mjpeg2rgb
+    io_method: mmap
+    brightness: -1
+    auto_white_balance: true
+    autoexposure: true
+    autofocus: false

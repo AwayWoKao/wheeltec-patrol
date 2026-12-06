@@ -2,6 +2,8 @@
 import tempfile
 from pathlib import Path
 
+import pytest
+
 from gdut_patrol.runtime import PatrolRuntime
 from gdut_patrol.station_scheduler import StationScheduler
 from gdut_patrol.stations import StationError, StationStore
@@ -160,6 +162,78 @@ def test_arrival_waits_for_acknowledge_then_resets_counts():
         assert harness.scheduler.station_state('s1')['phase'] == 'idle'
         assert harness.runtime.status == 'completed'
         assert harness.store.get('s1')['items'][0]['count'] == 0
+    finally:
+        harness.close()
+
+
+def test_required_pickup_qr_holds_after_ack_timeout_and_stale_match():
+    harness = Harness([_station('s1', '工位1')], hold_timeout=1)
+    try:
+        def submit(mission, await_ack):
+            mission['pickup_qr_expected'] = '一号位'
+            return harness.submit(mission, await_ack)
+
+        job, = harness.scheduler.request_navigation('s1')
+        harness.scheduler.adjust_count('s1', 'item-1', 2)
+        harness.scheduler.tick(harness.runtime, submit)
+        harness.drive_to_arrival()
+        target = harness.runtime.pickup_qr_target()
+        harness.tick()
+        assert harness.scheduler.station_state('s1')['can_ack'] is False
+        assert harness.scheduler.station_state('s1')['hold_remaining_seconds'] is None
+        harness.scheduler.acknowledge('s1', job['id'])
+        harness.clock.now += 2
+        for stale in (None, ('old-mission', '一号位'), (target[0], '错误物资')):
+            harness.scheduler.tick(harness.runtime, submit, stale)
+            assert harness.runtime.status == 'holding'
+            assert harness.store.get('s1')['items'][0]['count'] == 2
+        with pytest.raises(RuntimeError):
+            harness.runtime.complete_hold()
+        with pytest.raises(RuntimeError):
+            harness.runtime.skip()
+        with pytest.raises(RuntimeError):
+            harness.runtime.cancel()
+        with pytest.raises(StationError):
+            harness.scheduler.force_complete(job['id'], target)
+
+        harness.runtime.pause()
+        harness.scheduler.tick(harness.runtime, submit, target)
+        assert harness.runtime.status == 'paused'
+        harness.runtime.resume()
+        next_mission = {'id': 'next', 'name': '下一任务', 'repeat': 1, 'points': [POINT_B]}
+        harness.runtime.start(next_mission)
+        harness.scheduler.tick(harness.runtime, submit, target)
+        assert harness.runtime.ready_for_goal()
+        assert harness.runtime.mission['id'] == 'next'
+        assert harness.store.get('s1')['items'][0]['count'] == 0
+        next_goal, _ = harness.runtime.begin_goal()
+        harness.scheduler.tick(harness.runtime, submit, target)
+        assert harness.runtime.goal_token == next_goal
+    finally:
+        harness.close()
+
+
+def test_admin_cancel_pickup_qr_takes_priority_and_preserves_following_goal():
+    harness = Harness([_station('s1', '工位1')])
+    try:
+        def submit(mission, await_ack):
+            mission['pickup_qr_expected'] = '一号位'
+            return harness.submit(mission, await_ack)
+
+        job, = harness.scheduler.request_navigation('s1')
+        harness.scheduler.adjust_count('s1', 'item-1', 2)
+        harness.scheduler.tick(harness.runtime, submit)
+        harness.drive_to_arrival()
+        target = harness.runtime.pickup_qr_target()
+        next_mission = {'id': 'return', 'name': '回初始点', 'repeat': 1, 'points': [POINT_B]}
+        harness.runtime.start(next_mission)
+        harness.scheduler.admin_cancel(job['id'])
+        assert harness.scheduler.tick(harness.runtime, submit, target) is True
+        assert harness.runtime.ready_for_goal()
+        assert harness.runtime.mission['id'] == 'return'
+        assert harness.runtime.pickup_qr_target() is None
+        assert harness.store.get('s1')['items'][0]['count'] == 2
+        assert harness.scheduler.admin_snapshot()['jobs'][-1]['phase'] == 'aborted'
     finally:
         harness.close()
 

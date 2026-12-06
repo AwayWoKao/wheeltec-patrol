@@ -8,6 +8,9 @@ body { background: var(--canvas); }
 #panelMap { border: 1px solid var(--line); border-radius: 14px; background: #fff; box-shadow: var(--shadow); }
 .map-hint { position: absolute; bottom: 18px; color: var(--ink-muted); font-size: 13px; }
 .map-hint.hidden { display: none; }
+.pickup-qr-wrong-badge { position: fixed; z-index: 2; left: calc(var(--gap) + 16px); bottom: calc(var(--gap) + 16px);
+  pointer-events: none; padding: 7px 14px; border-radius: 10px; border: 1px solid #e5a6a9;
+  color: var(--red, #a5232c); background: #fff1f1; font-size: 18px; font-weight: 700; }
 .control-side { display: flex; flex-direction: column; padding: 22px; gap: 18px; position: relative;
   background: var(--card); border: 1px solid var(--line); border-radius: var(--card-radius); box-shadow: var(--shadow); }
 .target-card { background: var(--tile-4); border: 1px solid #f0dcb8; border-radius: var(--card-radius); padding: 22px 26px; }
@@ -44,6 +47,12 @@ body { background: var(--canvas); }
 .complete { margin-top: 12px; border: 0; border-radius: 24px; padding: 30px 110px; font-size: 40px;
   font-weight: 800; color: #fff; background: var(--green); box-shadow: var(--shadow-strong); }
 .complete:active { transform: translateY(2px); }
+.pickup-qr { text-align: center; padding: 24px; }
+.pickup-qr h2 { font-size: clamp(30px, 5vw, 58px); }
+.pickup-qr p { margin: 0; max-width: 100%; overflow-wrap: anywhere; color: var(--ink-muted); }
+.pickup-qr[data-state="matched"] h2 { color: var(--green); }
+.pickup-qr[data-state="mismatch"] h2,
+.pickup-qr[data-state="camera_error"] h2 { color: var(--red, #a5232c); }
 .login-layer { position: fixed; inset: 0; background: var(--canvas); display: grid; place-items: center; z-index: 50; }
 .login-layer.hidden { display: none; }
 .login-card { display: flex; flex-direction: column; gap: 16px; background: var(--card); border: 1px solid var(--line);

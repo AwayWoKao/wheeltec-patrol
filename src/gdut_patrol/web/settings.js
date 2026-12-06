@@ -303,6 +303,24 @@
     }
   };
 
+  const pickupQrEnabled = $("#pickupQrEnabled");
+  pickupQrEnabled.onchange = async () => {
+    const enabled = pickupQrEnabled.checked;
+    pickupQrEnabled.disabled = true;
+    try {
+      const saved = await api("/api/settings/pickup-qr", {
+        method: "PUT", body: JSON.stringify({ enabled }),
+      });
+      pickupQrEnabled.checked = saved.enabled;
+      toast(saved.enabled ? "已开启取货和巡逻二维码核验" : "已关闭取货和巡逻二维码核验");
+    } catch (error) {
+      pickupQrEnabled.checked = !enabled;
+      toast(error.message, true);
+    } finally {
+      pickupQrEnabled.disabled = false;
+    }
+  };
+
   const stationAdmin = { list: [], jobs: [], points: [], editingId: null, draft: null, isNew: false };
   const STATION_PHASE_LABELS = {
     idle: "空闲", ready: "待呼叫", queued: "排队中", heading: "小车前往中",
@@ -695,6 +713,10 @@
 
   async function initialize() {
     if (!authToken) requireAuth();
+    api("/api/settings/pickup-qr").then(({ enabled }) => {
+      pickupQrEnabled.checked = enabled;
+      pickupQrEnabled.disabled = false;
+    }).catch(() => {});
     try {
       const [mapsPayload, stackPayload] = await Promise.all([api("/api/maps"), api("/api/stack")]);
       state.maps = mapsPayload.maps;

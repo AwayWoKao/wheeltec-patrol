@@ -50,7 +50,7 @@
       <div class="card-head"><div class="card-title">触屏面板密码</div></div>
       <label class="field">新密码<input id="panelPasswordInput" type="password" placeholder="至少 6 位"></label>
       <button id="panelPasswordSave" class="primary-button" type="button">保存面板密码</button>
-      <p class="card-note">默认 92956611；修改后触屏面板需要重新登录。</p>
+      <p class="card-note">修改后触屏面板需要重新登录。</p>
     </section>
 
     <section class="card span1 station-card">
@@ -60,6 +60,8 @@
       <div id="stationList" class="station-list"></div>
       <div id="stationEmpty" class="empty-note">还没有工位，点“新增”创建</div>
       <p class="card-note">工位端入口：<a href="/" target="_blank">/</a>（工位账号登录，只看自己的数据）</p>
+      <label><input id="pickupQrEnabled" type="checkbox" disabled> 取货和巡逻到点核验二维码</label>
+      <p class="card-note">按停车点名称比对，对之后下发的工位取货和管理台巡逻生效。</p>
     </section>
 
     <section id="stationEditor" class="card span2 editor-section hidden tile-2">

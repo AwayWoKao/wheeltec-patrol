@@ -296,6 +296,7 @@ def test_ble_goto_starts_when_idle():
     node.start_mission = MagicMock(return_value={'mission': {}, 'queued': False})
     node._ble_goto_handler(1)
     node.start_mission.assert_called_once()
+    assert node.start_mission.call_args.kwargs == {'patrol': False}
     infos = [c.args[0] for c in node.get_logger().info.call_args_list]
     assert any('开始前往停车点 1' in s for s in infos)
 
@@ -324,6 +325,61 @@ def test_ble_goto_no_saved_missions_logs_error():
     node._ble_goto_handler(1)
     node.start_mission.assert_not_called()
     node.get_logger().error.assert_called()
+
+
+@pytest.mark.parametrize(('command', 'enabled', 'requires_qr'), [
+    ('start', False, False),
+    ('start', True, True),
+    ('start_ble', True, False),
+])
+def test_shared_qr_setting_applies_to_admin_patrol_but_not_ble(command, enabled, requires_qr):
+    node = _stub_node()
+    node._relocalization_active = lambda: False
+    node.map_store = {'map'}
+    node._active_map_id = 'map'
+    node._robot_radius_m = 0.22
+    node._pickup_qr_settings = MagicMock()
+    node._pickup_qr_settings.snapshot.return_value = {'enabled': enabled}
+    mission = {'id': 'test-patrol', 'map_id': 'map',
+               'points': [{'x': 1.0, 'y': 2.0, 'wait_seconds': 10}]}
+    node._execute_command(command, mission)
+
+    assert bool(node._runtime.mission.get('patrol_qr')) == requires_qr
+    token, _ = node._runtime.begin_goal()
+    node._runtime.goal_response(token, True)
+    node._runtime.goal_result(token, True)
+    if requires_qr:
+        assert node._runtime.pickup_qr_target()[1] == '停车点 1'
+    else:
+        assert node._runtime.pickup_qr_target() is None
+        assert node._runtime.status == 'waiting'
+
+
+@pytest.mark.parametrize(('qr_enabled', 'body', 'next_id'), [
+    (True, {}, 'return'),
+    (True, {'clear_queue': True}, 'patrol'),
+    (False, {}, 'patrol'),
+])
+def test_cancel_command_preserves_queue_for_qr_hold_only(qr_enabled, body, next_id):
+    node = _stub_node()
+    node._home_armed = True
+    node._hard_stop_now = MagicMock()
+    node._station_scheduler = MagicMock()
+    node._pickup_qr_scanner = MagicMock()
+    point = {'name': '停车点 1', 'wait_seconds': 10}
+    node._runtime.start({'id': 'patrol', 'name': '巡逻', 'points': [point],
+                         'repeat': 1, 'patrol_qr': qr_enabled})
+    token, _ = node._runtime.begin_goal()
+    node._runtime.goal_response(token, True)
+    node._runtime.goal_result(token, True)
+    node._runtime.start({'id': 'return', 'name': '回初始点', 'points': [point], 'repeat': 1})
+
+    node._execute_command('cancel', body)
+    node._pickup_qr_scanner.clear.assert_called_once()
+    assert node._runtime.pickup_qr_target() is None
+    assert node._runtime.mission['id'] == next_id
+    assert node._home_armed == (next_id == 'return')
+    assert node._runtime.ready_for_goal() == (next_id == 'return')
 
 
 # ── 12. localization_source：TF 姿态换算与快照来源标记 ──

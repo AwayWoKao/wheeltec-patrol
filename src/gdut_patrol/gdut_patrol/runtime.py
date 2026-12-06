@@ -143,6 +143,28 @@ class PatrolRuntime:
         """
         if not self.holding:
             raise RuntimeError('There is no arrival waiting for confirmation')
+        if self.pickup_qr_target() is not None:
+            raise RuntimeError('等待物资二维码核验，不能直接完成')
+        return self._complete_hold(message)
+
+    def pickup_qr_target(self):
+        if not self.holding or self.mission is None:
+            return None
+        if self.mission.get('patrol_qr'):
+            point = self.mission['points'][self.current_index]
+            expected = point.get('label') or point['name']
+            return self.mission['id'], expected, self.epoch, self.goal_sequence
+        expected = self.mission.get('pickup_qr_expected')
+        return (self.mission['id'], expected) if expected else None
+
+    def complete_pickup_qr(self, target):
+        if self.status != 'holding' or target is None or self.pickup_qr_target() != target:
+            return False
+        if self.dwell_deadline is not None and self._clock() < self.dwell_deadline:
+            return False
+        return self._complete_hold('物资二维码核验通过')
+
+    def _complete_hold(self, message):
         self.holding = False
         self.paused_holding = False
         self._advance(message)
@@ -175,7 +197,9 @@ class PatrolRuntime:
             raise RuntimeError('Mission is not paused')
         if self.paused_holding:
             self.paused_holding = False
-            self._touch('holding', '已到达，等待工位确认完成')
+            message = ('已到达，等待二维码核验' if self.pickup_qr_target()
+                       else '已到达，等待工位确认完成')
+            self._touch('holding', message)
             return
         if self.paused_dwell_remaining is not None:
             remaining = self.paused_dwell_remaining
@@ -191,6 +215,8 @@ class PatrolRuntime:
     def skip(self):
         if not self.mission or self.status in TERMINAL_STATES:
             raise RuntimeError('There is no active point to skip')
+        if self.mission.get('pickup_qr_expected') or self.mission.get('patrol_qr'):
+            raise RuntimeError('此任务需要二维码核验，不能跳过')
         if self.goal_token is not None:
             self.pending_operation = 'skip'
             self._touch('cancelling', '正在跳过当前停车点')
@@ -202,6 +228,17 @@ class PatrolRuntime:
         return False
 
     def cancel(self, clear_queue=False):
+        if not clear_queue and self.pickup_qr_target() is not None:
+            raise RuntimeError('正在等待二维码核验；如需中止，请取消当前任务')
+        return self._cancel(clear_queue)
+
+    def cancel_qr_hold(self, target):
+        """Explicitly abandon one held visit without treating it as verified."""
+        if target is None or self.pickup_qr_target() != target:
+            raise RuntimeError('等待二维码核验的任务已变更')
+        return self._cancel(clear_queue=False)
+
+    def _cancel(self, clear_queue):
         if not self.mission or self.status in TERMINAL_STATES:
             raise RuntimeError('There is no active mission to cancel')
         self.dwell_deadline = None
@@ -302,6 +339,11 @@ class PatrolRuntime:
                 self._touch('holding', '已到达，等待工位确认完成' + suffix)
                 return True
             wait_seconds = self.mission['points'][self.current_index]['wait_seconds']
+            if self.mission.get('patrol_qr'):
+                self.holding = True
+                self.dwell_deadline = self._clock() + wait_seconds
+                self._touch('holding', '已到达，等待二维码核验' + suffix)
+                return True
             if wait_seconds > 0:
                 self.dwell_deadline = self._clock() + wait_seconds
                 self._touch('waiting', f'已到达，停留 {wait_seconds:g} 秒' + suffix)

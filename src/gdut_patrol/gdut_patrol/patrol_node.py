@@ -38,6 +38,7 @@ from .alignment import needs_alignment, spin_delta
 from .escape import choose_escape_pose
 from .map_store import MapStore, validate_mission
 from .panel_auth import PanelAuth
+from .pickup_qr import CAMERA_DEVICE, PickupQrScanner, PickupQrSettings
 from .stack_manager import StackManager
 from .map_saver import save_map_from_grid
 from .relocalization import (
@@ -283,6 +284,7 @@ class PatrolNode(Node):
         # 工位任务到站后等确认的超时（秒）：超时则放行并中止作业（计数不清零），
         # 避免工位一直不点“已完成”时把车永久占住。0 = 不超时（旧行为）。
         self.declare_parameter('station_hold_timeout_seconds', 900.0)
+        self.declare_parameter('pickup_qr_camera_device', CAMERA_DEVICE)
         # 'amcl' (default, /amcl_pose) or 'slam_toolbox' (map->base_footprint TF)
         self.declare_parameter('localization_source', 'amcl')
         # Only used when localization_source == 'amcl'
@@ -413,6 +415,10 @@ class PatrolNode(Node):
         if not 0.0 <= self._robot_radius_m <= 2.0:
             raise RuntimeError('robot_radius_m must be between 0 and 2')
         self._runtime = PatrolRuntime()
+        self._pickup_qr_settings = PickupQrSettings(
+            Path.home() / '.config/gdut_patrol_pickup_qr.json')
+        self._pickup_qr_scanner = PickupQrScanner(
+            str(self.get_parameter('pickup_qr_camera_device').value))
         # 工位功能：配置/计数存储 + 登录会话 + 叫车调度（复用上面的导航链路）
         stations_file = self.get_parameter('stations_file').value or None
         self._station_store = StationStore(
@@ -673,6 +679,9 @@ class PatrolNode(Node):
 
     def destroy_node(self):
         self._stopping = True
+        scanner = getattr(self, '_pickup_qr_scanner', None)
+        if scanner:
+            scanner.clear()
         # 节点退出前先释放机器人：全局重定位可能正把车转着，不能让最后一条
         # cmd_vel 留在底盘上。destroy_node 由主线程调用（spin 之后），此时节点
         # 还活着，直接调用是安全的。
@@ -750,8 +759,7 @@ class PatrolNode(Node):
                 return
 
     def _ble_goto_handler(self, point_index: int):
-        """BLE 收到停车点编号 → 通过 start_mission()（与 Web /api/mission/start
-        完全相同的入口）提交临时单点任务。
+        """BLE 收到停车点编号，提交临时单点任务并复用巡逻的地图校验。
 
         先到先得调度：若当前有任务在执行，则新任务加入队列等待，不打断
         当前任务；/api/state 与 Web 页面实时显示任务队列。
@@ -786,9 +794,8 @@ class PatrolNode(Node):
             'repeat': 1,
             'points': [point],
         }
-        # 与 Web POST /api/mission/start 相同入口：validate_mission + runtime.start
         try:
-            result = self.start_mission(mission)
+            result = self.start_mission(mission, patrol=False)
         except Exception as error:
             self.get_logger().error(f'BLE goto: start_mission 失败: {error}')
             return
@@ -1762,6 +1769,14 @@ class PatrolNode(Node):
             mission, self.map_store, clearance_m=self._robot_radius_m)
         if validated['map_id'] != self._active_map_id:
             raise ValueError('工位任务的停车点不属于当前地图')
+        settings = getattr(self, '_pickup_qr_settings', None)
+        if await_ack and settings is not None and settings.snapshot()['enabled']:
+            # 单点任务经 validate_mission 后会被重新编号，使用原地图点位名称。
+            point = mission['points'][0]
+            expected = str(point.get('label') or point.get('name') or '').strip()
+            if not expected:
+                raise ValueError('取货停车点没有可核验的名称')
+            validated['pickup_qr_expected'] = expected
         result = self._runtime.start(validated, await_ack=await_ack)
         self._home_armed = True
         return result
@@ -1954,7 +1969,14 @@ class PatrolNode(Node):
 
     def force_complete_job(self, payload):
         job_id = str((payload or {}).get('job_id') or '').strip()
-        return {'job': self._station_scheduler.force_complete(job_id)}
+        return {'job': self._station_scheduler.force_complete(
+            job_id, self._runtime.pickup_qr_target())}
+
+    def pickup_qr_settings(self, _payload=None):
+        return self._pickup_qr_settings.snapshot()
+
+    def save_pickup_qr_settings(self, payload):
+        return self._pickup_qr_settings.save(payload)
 
     def cancel_station_job(self, payload):
         job_id = str((payload or {}).get('job_id') or '').strip()
@@ -2048,8 +2070,8 @@ class PatrolNode(Node):
             raise command.error
         return command.result
 
-    def start_mission(self, payload):
-        return self._submit_command('start', payload)
+    def start_mission(self, payload, *, patrol=True):
+        return self._submit_command('start' if patrol else 'start_ble', payload)
 
     def pause_mission(self, _payload=None):
         return self._submit_command('pause')
@@ -2187,6 +2209,8 @@ class PatrolNode(Node):
             except Exception:
                 pose = None
         status = str(snap.get('status') or '')
+        qr_target = self._runtime.pickup_qr_target()
+        scanner = getattr(self, '_pickup_qr_scanner', None)
         pausable = status in ('running', 'navigating', 'waiting',
                               'pausing', 'holding', 'paused')
         return {
@@ -2197,8 +2221,10 @@ class PatrolNode(Node):
             'message': snap.get('message'),
             'mission': {'id': mission.get('id'), 'name': mission.get('name')},
             'target': target,
-            'awaiting_complete': bool(snap.get('holding')),
-            'manual_allowed': bool(self._runtime.is_idle()
+            'awaiting_complete': bool(snap.get('holding')) and qr_target is None,
+            'pickup_qr': scanner.snapshot(qr_target) if scanner else None,
+            'pickup_qr_holding': qr_target is not None,
+            'manual_allowed': qr_target is None and bool(self._runtime.is_idle()
                                    or self._runtime.status == 'paused') and not jobs,
             'unload_configured': bool(special.get('unload')),
             'start_configured': bool(special.get('start')),
@@ -2269,13 +2295,18 @@ class PatrolNode(Node):
         payload = payload or {}
         status = self._runtime.status
         # 空闲、或已软暂停（面板中间键停住）时允许手动微调
-        if not (self._runtime.is_idle() or status == 'paused'):
+        if (self._runtime.pickup_qr_target() is not None
+                or not (self._runtime.is_idle() or status == 'paused')):
             raise RuntimeError('任务进行中，不能手动移动')
         try:
             vx = float(payload.get('vx') or 0.0)
             wz = float(payload.get('wz') or 0.0)
         except (TypeError, ValueError) as error:
             raise ValueError('vx/wz 必须是数字') from error
+        if vx or wz:
+            scanner = getattr(self, '_pickup_qr_scanner', None)
+            if scanner:
+                scanner.clear()
         vx = max(-0.20, min(0.20, vx))
         wz = max(-1.0, min(1.0, wz))
         twist = Twist()
@@ -2305,14 +2336,21 @@ class PatrolNode(Node):
             finally:
                 command.completed.set()
         self._runtime.tick()
-        if self._runtime.ready_for_goal():
+        if (self._runtime.ready_for_goal()
+                and time.monotonic() >= getattr(self, '_stop_burst_until', 0.0)):
             if self._nav2_available:
                 self._send_next_goal()
             else:
                 self._runtime._touch(message='等待 Nav2 navigate_to_pose 服务')
         # 工位叫车调度：派发、状态对账、到站放行、收尾清零，都在 ROS 线程上做
         try:
-            self._station_scheduler.tick(self._runtime, self._station_submit)
+            target = self._runtime.pickup_qr_target()
+            scanner = getattr(self, '_pickup_qr_scanner', None)
+            verified = target if scanner and scanner.update(target) else None
+            if verified is not None and (self._runtime.mission or {}).get('patrol_qr'):
+                self._runtime.complete_pickup_qr(verified)
+            if self._station_scheduler.tick(self._runtime, self._station_submit, verified) and scanner:
+                scanner.clear()
         except Exception as error:
             self.get_logger().error(f'station scheduler tick 失败: {error}')
         # 活动地图跟随栈环境（约每 5 秒检查一次，任务进行中不切）
@@ -2379,7 +2417,7 @@ class PatrolNode(Node):
         self._refresh_snapshot()
 
     def _execute_command(self, name, payload):
-        if name == 'start':
+        if name in {'start', 'start_ble'}:
             if self._relocalization_active():
                 raise RuntimeError(
                     '全局重定位进行中（车正在原地整圈/探索），'
@@ -2394,6 +2432,9 @@ class PatrolNode(Node):
                     f'Mission map {mission["map_id"]!r} does not match active map '
                     f'{self._active_map_id!r}'
                 )
+            settings = getattr(self, '_pickup_qr_settings', None)
+            if name == 'start' and settings is not None and settings.snapshot()['enabled']:
+                mission['patrol_qr'] = True
             result = self._runtime.start(mission)
             self._home_armed = True
             return {'mission': mission, 'queued': result == 'queued'}
@@ -2405,13 +2446,22 @@ class PatrolNode(Node):
         elif name == 'skip':
             should_cancel = self._runtime.skip()
         elif name == 'cancel':
-            self._home_armed = False
+            qr_target = self._runtime.pickup_qr_target()
+            clear_queue = isinstance(payload, dict) and payload.get('clear_queue') is True
+            cancel_current = qr_target is not None and not clear_queue
+            if not cancel_current:
+                self._home_armed = False
             self._hard_stop_now()
-            should_cancel = self._runtime.cancel(clear_queue=True)
-            try:
-                self._station_scheduler.cancel_all_for_user()
-            except Exception as error:
-                self.get_logger().error(f"取消工位任务失败: {error}")
+            should_cancel = (self._runtime.cancel_qr_hold(qr_target) if cancel_current
+                             else self._runtime.cancel(clear_queue=True))
+            scanner = getattr(self, '_pickup_qr_scanner', None)
+            if scanner:
+                scanner.clear()
+            if not cancel_current:
+                try:
+                    self._station_scheduler.cancel_all_for_user()
+                except Exception as error:
+                    self.get_logger().error(f"取消工位任务失败: {error}")
         elif name == 'relocalize':
             return self._execute_relocalize(payload)
         elif name == 'sync_map':
@@ -2625,6 +2675,9 @@ class PatrolNode(Node):
     def _send_next_goal(self):
         token, point = self._runtime.begin_goal()
         self._send_goal(token, point)
+        scanner = getattr(self, '_pickup_qr_scanner', None)
+        if scanner:
+            scanner.clear()
 
     def _send_goal(self, token, point):
         future = self._action_client.send_goal_async(

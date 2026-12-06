@@ -305,6 +305,9 @@ class PatrolRequestHandler(BaseHTTPRequestHandler):
         if not self._require_admin():
             return
         try:
+            if path == '/api/settings/pickup-qr':
+                self._json({'ok': True, **self._controller_call('pickup_qr_settings', None)})
+                return
             if path == '/api/map/live.json':
                 try:
                     self._json({'ok': True, 'meta': self._controller_call('live_map_meta', None)})
@@ -438,6 +441,9 @@ class PatrolRequestHandler(BaseHTTPRequestHandler):
     def do_PUT(self):
         path = unquote(urlparse(self.path).path)
         if not self._require_admin():
+            return
+        if path == '/api/settings/pickup-qr':
+            self._run(lambda body: self._controller_call('save_pickup_qr_settings', body))
             return
         if path == '/api/stations':
             self._run(lambda body: self._controller_call('save_stations', body))

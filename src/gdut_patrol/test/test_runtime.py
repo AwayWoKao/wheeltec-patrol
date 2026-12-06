@@ -99,6 +99,55 @@ def test_pause_and_resume_preserve_dwell_time(mission):
     assert runtime.current_index == 1
 
 
+def test_patrol_qr_requires_match_and_dwell_on_each_visit(mission):
+    clock = Clock()
+    runtime = PatrolRuntime(clock)
+    mission['patrol_qr'] = True
+    mission['repeat'] = 2
+    # A repeated label must still be scanned again at every point and in each loop.
+    for point in mission['points']:
+        point['label'] = '货架区'
+    runtime.start(mission)
+
+    previous_target = None
+    for point in mission['points'] * 2:
+        token, _ = runtime.begin_goal()
+        runtime.goal_response(token, True)
+        runtime.goal_result(token, True)
+        assert runtime.status == 'holding'
+        target = runtime.pickup_qr_target()
+        assert target[1] == '货架区'
+        assert target != previous_target
+        assert not runtime.complete_pickup_qr(previous_target)
+        assert not runtime.complete_pickup_qr((target[0], '错误物资', *target[2:]))
+        with pytest.raises(RuntimeError):
+            runtime.complete_hold()
+        with pytest.raises(RuntimeError):
+            runtime.skip()
+        if point['wait_seconds']:
+            assert not runtime.complete_pickup_qr(target)
+            clock.now += point['wait_seconds'] + 20
+            runtime.tick()
+            assert not runtime.ready_for_goal()
+        assert runtime.complete_pickup_qr(target)
+        assert not runtime.complete_pickup_qr(target)
+        previous_target = target
+    assert runtime.status == 'completed'
+
+
+def test_patrol_qr_uses_point_name_without_label(mission):
+    mission['patrol_qr'] = True
+    runtime = PatrolRuntime()
+    runtime.start(mission)
+    token, _ = runtime.begin_goal()
+    runtime.goal_response(token, True)
+    runtime.goal_result(token, True)
+    assert runtime.pickup_qr_target()[1] == 'A'
+    assert runtime.cancel(clear_queue=True) is False
+    assert runtime.status == 'cancelled'
+    assert runtime.pickup_qr_target() is None
+
+
 def test_skip_while_paused_does_not_resume_navigation(mission):
     runtime = PatrolRuntime()
     runtime.start(mission)

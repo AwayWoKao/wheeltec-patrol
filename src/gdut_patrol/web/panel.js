@@ -159,8 +159,8 @@
     } else {
       $('#targetDetail').textContent = panel.status === 'idle' || !panel.mission ? '等待工位请求' : '任务进行中';
     }
-    $('#detourBtn').disabled = !panel.unload_configured || panel.awaiting_complete;
-    $('#startBtn').disabled = !panel.start_configured;
+    $('#detourBtn').disabled = !panel.unload_configured || panel.awaiting_complete || panel.pickup_qr_holding;
+    $('#startBtn').disabled = !panel.start_configured || panel.pickup_qr_holding;
     $('#manualHint').textContent = panel.paused
       ? (panel.manual_allowed
         ? '已暂停：可按住方向键微调，点中间 ▶ 继续'
@@ -181,6 +181,23 @@
     $('#completeLayer').classList.toggle('hidden', !panel.awaiting_complete);
     if (panel.awaiting_complete) {
       $('#arrivedName').textContent = target ? target.name : '目标点';
+    }
+    const qr = panel.pickup_qr;
+    const qrLayer = $('#pickupQrLayer');
+    $('#pickupQrWrongBadge').hidden = qr?.state !== 'mismatch';
+    qrLayer.classList.toggle('hidden', !qr);
+    if (qr) {
+      const titles = {
+        scanning: '等待扫描二维码',
+        mismatch: '错码，请重新扫码',
+        camera_error: '摄像头暂不可用',
+        matched: '物资核验通过',
+      };
+      qrLayer.dataset.state = qr.state;
+      $('#pickupQrTitle').textContent = titles[qr.state] || titles.scanning;
+      $('#pickupQrDetail').textContent = qr.state === 'mismatch' && qr.received
+        ? '预期 ' + qr.expected + ' · 读到 ' + qr.received
+        : '停车点 ' + qr.expected;
     }
     const pose = panel.pose;
     $('#poseText').textContent = pose
