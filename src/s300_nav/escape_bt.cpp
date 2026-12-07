@@ -162,6 +162,9 @@ public:
         phase_ = Phase::Spin;
         return BT::NodeStatus::RUNNING;
       case Phase::Spin: {
+          if (spin_angle_ <= 0.01) {
+            RCLCPP_INFO(node_->get_logger(), "escape: spin disabled");
+          } else {
           const double free = lethal_distance();
           if (free < spin_clearance_) {
             RCLCPP_WARN(node_->get_logger(),
@@ -169,10 +172,11 @@ public:
           } else if (!do_spin(spin_angle_)) {
             RCLCPP_WARN(node_->get_logger(), "escape spin failed");
           }
+          }
           RCLCPP_INFO(node_->get_logger(),
             "escape done: backed %.2f m, contact %s; replanning",
             backed_, contacted_.load() ? "yes" : "no");
-          stage_to_open_space();
+          if (getInput<double>("staging_dist").value() > 0.01) {stage_to_open_space();}
           return BT::NodeStatus::SUCCESS;
         }
       default:
@@ -446,8 +450,12 @@ public:
         const auto & q = msg->pose.pose.orientation;
         last_yaw_ = std::atan2(2.0 * (q.w * q.z + q.x * q.y),
           1.0 - 2.0 * (q.y * q.y + q.z * q.z));
+        actual_v_ = msg->twist.twist.linear.x;
         have_odom_ = true;
       });
+    cmd_sub_ = node_->create_subscription<geometry_msgs::msg::Twist>(
+      "cmd_vel", rclcpp::QoS(20),
+      [this](geometry_msgs::msg::Twist::ConstSharedPtr msg) {cmd_x_ = msg->linear.x;});
     monitor_sub_ = node_->create_subscription<nav2_msgs::msg::CollisionMonitorState>(
       "collision_monitor_state", rclcpp::QoS(10),
       [this](nav2_msgs::msg::CollisionMonitorState::ConstSharedPtr msg) {
@@ -458,8 +466,8 @@ public:
   static BT::PortsList providedPorts()
   {
     return {
-      BT::InputPort<double>("window", 2.0, "Observation window (s)"),
-      BT::InputPort<double>("min_move", 0.015, "Translation below this = frozen (m)"),
+      BT::InputPort<double>("window", 1.5, "Observation window (s)"),
+      BT::InputPort<double>("min_move", 0.02, "Translation below this = frozen (m)"),
       BT::InputPort<double>("min_turn", 0.03, "Yaw change below this = frozen (rad)"),
       BT::InputPort<int>("strikes", 2, "Consecutive windows before failing")};
   }
@@ -494,16 +502,11 @@ private:
     executor_.spin_some(0ms);
     if (!have_odom_) {return false;}
     const double window = getInput<double>("window").value();
-    if (monitor_stop_) {
-      strikes_now_ = 0;
-      anchor_valid_ = false;
-      return false;
-    }
+    if (monitor_stop_) {strikes_now_ = 0; anchor_valid_ = false; return false;}
     const auto now = node_->now();
     if (!anchor_valid_) {
       anchor_x_ = last_x_; anchor_y_ = last_y_; anchor_yaw_ = last_yaw_;
-      anchor_time_ = now;
-      anchor_valid_ = true;
+      anchor_time_ = now; anchor_valid_ = true;
       return false;
     }
     if ((now - anchor_time_).seconds() < window) {return false;}
@@ -514,10 +517,8 @@ private:
     anchor_time_ = now;
     const bool still = moved < getInput<double>("min_move").value() &&
       turned < getInput<double>("min_turn").value();
-    if (still) {
-      RCLCPP_INFO(node_->get_logger(), "stall window: moved %.3f m turned %.3f rad",
-        moved, turned);
-    }
+    RCLCPP_INFO(node_->get_logger(), "stall window: moved %.3f m turned %.3f rad -> %s",
+      moved, turned, still ? "STALLED" : "moving");
     return still;
   }
 
@@ -525,6 +526,8 @@ private:
   rclcpp::executors::SingleThreadedExecutor executor_;
   rclcpp::Subscription<nav_msgs::msg::Odometry>::SharedPtr odom_sub_;
   rclcpp::Subscription<nav2_msgs::msg::CollisionMonitorState>::SharedPtr monitor_sub_;
+  rclcpp::Subscription<geometry_msgs::msg::Twist>::SharedPtr cmd_sub_;
+  double cmd_x_{0.0}, actual_v_{0.0}, peak_cmd_{0.0}, peak_v_{0.0};
   double last_x_{0}, last_y_{0}, last_yaw_{0};
   double anchor_x_{0}, anchor_y_{0}, anchor_yaw_{0};
   rclcpp::Time anchor_time_{0, 0, RCL_ROS_TIME};

@@ -80,6 +80,9 @@ def generate_launch_description():
                 'speed_governor': LaunchConfiguration('speed_governor'),
                 'collision_monitor': LaunchConfiguration('collision_monitor'),
                 'bt_xml': LaunchConfiguration('bt_xml'),
+                'initial_pose_x': LaunchConfiguration('spawn_x'),
+                'initial_pose_y': LaunchConfiguration('spawn_y'),
+                'initial_pose_yaw': LaunchConfiguration('spawn_yaw'),
             }.items()),
 
         # 3) 巡逻任务（延迟启动，等 Nav2 生命周期激活完成，避免目标被拒）

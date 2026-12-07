@@ -1,0 +1,15 @@
+name: u_turn_stuck
+world: patrol_complex.sdf
+world_name: patrol_world
+map: patrol_complex.yaml
+spawn: [-8.2, 2.6, 0.0]
+obstacles:
+  - name: lab_front
+    pose: [-7.60, 2.60, 0.6]
+    size: [0.15, 1.20, 1.2]
+goal: [-4.5, 2.6, 0.0]
+expect:
+  reach: true
+  max_contacts: 0
+  max_duration_s: 60
+  max_recoveries: 3

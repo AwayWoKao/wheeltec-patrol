@@ -49,9 +49,7 @@ def _launch_setup(context, *args, **kwargs):
     monitor = LaunchConfiguration('collision_monitor').perform(context).lower() in ('true', '1', 'yes')
     if governor and monitor:
         raise RuntimeError('collision_monitor 实验档要求 speed_governor:=false')
-    # 真车必须 use_sim_time:=false，否则节点在等 /clock，全都不会动
-    use_sim = LaunchConfiguration('use_sim_time').perform(context).lower() in ('true', '1', 'yes')
-    common = [params_file, {'use_sim_time': use_sim}]
+    common = [params_file, {'use_sim_time': True}]
 
     lifecycle_nodes = ['controller_server', 'planner_server', 'behavior_server',
                        'bt_navigator', 'waypoint_follower', 'velocity_smoother']
@@ -76,7 +74,14 @@ def _launch_setup(context, *args, **kwargs):
             output='screen', parameters=common + [{'yaml_filename': map_yaml}]))
         nodes.append(Node(
             package='nav2_amcl', executable='amcl', name='amcl',
-            output='screen', parameters=common))
+            output='screen', parameters=common + [{
+                'set_initial_pose': True,
+                'always_reset_initial_pose': False,
+                'initial_pose.x': LaunchConfiguration('initial_pose_x'),
+                'initial_pose.y': LaunchConfiguration('initial_pose_y'),
+                'initial_pose.z': 0.0,
+                'initial_pose.yaw': LaunchConfiguration('initial_pose_yaw'),
+            }]))
 
     if governor:
         # 按局部代价图的车体间隙限速：开阔 0.50 / 狭小 0.35，插在 controller 与 smoother 之间
@@ -113,7 +118,7 @@ def _launch_setup(context, *args, **kwargs):
                          ('/tf', 'tf'), ('/tf_static', 'tf_static')]),
         Node(package='nav2_lifecycle_manager', executable='lifecycle_manager',
              name='lifecycle_manager', output='screen',
-             parameters=[{'use_sim_time': use_sim,
+             parameters=[{'use_sim_time': True,
                           'autostart': autostart,
                           'bond_timeout': 0.0,
                           'attempt_respawn_reconnection': True,
@@ -124,6 +129,10 @@ def _launch_setup(context, *args, **kwargs):
 
 def generate_launch_description():
     return LaunchDescription([
+        DeclareLaunchArgument('initial_pose_x', default_value='0.0',
+                              description='AMCL 初始位姿 x（仿真由 spawn 传入，真机由面板设定）'),
+        DeclareLaunchArgument('initial_pose_y', default_value='0.0'),
+        DeclareLaunchArgument('initial_pose_yaw', default_value='0.0'),
         DeclareLaunchArgument('map', default_value='patrol_world.yaml'),
         DeclareLaunchArgument('params_file', default_value='nav2_params.yaml'),
         DeclareLaunchArgument('use_slam', default_value='false'),
@@ -134,7 +143,5 @@ def generate_launch_description():
                               description='行为树：navigate_to_pose_patrol.xml（pm 快速恢复 + '
                                           'PatrolPlanner）或 Nav2 原版绝对路径'),
         DeclareLaunchArgument('autostart', default_value='true'),
-        DeclareLaunchArgument('use_sim_time', default_value='true',
-                              description='仿真 true；真车必须 false'),
         OpaqueFunction(function=_launch_setup),
     ])

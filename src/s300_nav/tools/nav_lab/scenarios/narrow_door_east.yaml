@@ -1,0 +1,18 @@
+name: narrow_door_east
+world: patrol_complex.sdf
+world_name: patrol_world
+map: patrol_complex.yaml
+spawn: [1.80, 4.35, 0.0]
+obstacles:
+  - name: lab_gap_lo
+    pose: [2.95, 3.75, 0.6]
+    size: [0.20, 0.30, 1.2]
+  - name: lab_gap_hi
+    pose: [2.95, 4.95, 0.6]
+    size: [0.20, 0.30, 1.2]
+goal: [4.25, 4.35, 0.0]
+expect:
+  reach: true
+  max_contacts: 0
+  max_duration_s: 40
+  max_recoveries: 2
