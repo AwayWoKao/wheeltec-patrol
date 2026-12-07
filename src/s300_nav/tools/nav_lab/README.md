@@ -38,3 +38,8 @@ expect:
 |---|---|
 | `u_turn_stuck` | 车头前 0.125 m 有障碍：脱困能否触发并绕出 |
 | `narrow_door_east` | 0.90 m 门洞能否通过 |
+
+## scenarios_archive/
+
+`west_door_fallback` 依赖 Lattice 规划器专用的西门兜底行为树（`navigate_to_pose_west_door.xml` 里原本硬编码 `planner_id="Lattice"`，已改为 `GridBased`）。
+当前的 `nav2_params_escape.yaml` 不带 Lattice 插件，该场景在 NavFn 下会在进门前的对正段失败，故移出默认场景集，保留作回归参考。
