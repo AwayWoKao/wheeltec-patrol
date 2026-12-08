@@ -302,8 +302,19 @@ class StackManager:
         yaml_path = os.path.join(MAPS_DIR, map_id + '.yaml')
         if not os.path.isfile(yaml_path):
             raise ValueError(f'map {map_id!r} not found in {MAPS_DIR}')
+        # 只改 ACTIVE_MAP，其它键（BOOT_MODE 等）必须原样保留。
+        # 2026-12-08 事故：旧实现整文件重写，把 BOOT_MODE=navigation 抹掉，
+        # 结果重启后 gdut-stack-boot 什么都不拉，车看起来"自己关机后又没起栈"。
+        kept = []
+        try:
+            with open(STACK_ENV_FILE, 'r', encoding='utf-8') as handle:
+                kept = [ln.rstrip('\n') for ln in handle
+                        if ln.strip() and not ln.startswith('ACTIVE_MAP=')]
+        except OSError:
+            kept = []
+        lines = ['ACTIVE_MAP=' + map_id] + kept
         with open(STACK_ENV_FILE + '.tmp', 'w', encoding='utf-8') as handle:
-            handle.write('ACTIVE_MAP=' + map_id + '\n')
+            handle.write('\n'.join(lines) + '\n')
         os.replace(STACK_ENV_FILE + '.tmp', STACK_ENV_FILE)
         return map_id
 
