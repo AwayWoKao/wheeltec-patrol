@@ -350,7 +350,12 @@ class PatrolRuntime:
             else:
                 self._advance('已到达停车点' + suffix)
         else:
-            detail = '' if status_code is None else f'，Nav2 状态码 {status_code}'
+            parts = []
+            if status_code is not None:
+                parts.append(f'Nav2 状态码 {status_code}')
+            if note:
+                parts.append(str(note))
+            detail = ('，' + '，'.join(parts)) if parts else ''
             self._touch('error', f'导航失败{detail}')
             self._maybe_start_next()
         return True

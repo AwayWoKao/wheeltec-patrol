@@ -2843,10 +2843,11 @@ class PatrolNode(Node):
             wrapped.status == GoalStatus.STATUS_CANCELED
             or getattr(self._runtime, 'pending_operation', None) == 'cancel'
             or getattr(self._runtime, 'status', None) == 'cancelling')
+        failure_note = self._goal_failure_note(wrapped)
         if (wrapped.status != GoalStatus.STATUS_SUCCEEDED
                 and not cancel_in_flight
                 and not getattr(self, "_escape_active", False)
-                and self._safe_start_escape(token, wrapped.status)):
+                and self._safe_start_escape(token, wrapped.status, failure_note)):
             self._refresh_snapshot()
             return
         if (wrapped.status == GoalStatus.STATUS_SUCCEEDED
@@ -2858,8 +2859,31 @@ class PatrolNode(Node):
             token,
             wrapped.status == GoalStatus.STATUS_SUCCEEDED,
             wrapped.status,
+            note=failure_note,
         )
         self._refresh_snapshot()
+
+    _NAV2_STATUS_TEXT = {
+        2: 'EXECUTING', 3: 'CANCELING', 4: 'SUCCEEDED', 5: 'CANCELED', 6: 'ABORTED',
+    }
+
+    def _goal_failure_note(self, wrapped):
+        """把 Nav2 的裸状态码翻译成看得懂的失败原因。
+
+        NavigateToPose 的结果里有 error_code / error_msg：error_code 由 BT 节点上报
+        （例如规划失败、控制器失败、超时），error_msg 是它的文字说明。状态码 6 只是
+        "ABORTED"，真正原因在 error_code 里，所以必须一起带出来。
+        """
+        status = getattr(wrapped, 'status', None)
+        text = self._NAV2_STATUS_TEXT.get(status, f'status={status}')
+        result = getattr(wrapped, 'result', None)
+        code = getattr(result, 'error_code', None) if result is not None else None
+        message = getattr(result, 'error_msg', '') if result is not None else ''
+        if code:
+            text += f'，error_code={code}'
+        if message:
+            text += f'，{message}'
+        return text
 
     def _start_alignment(self, token):
         """到点后按停车点朝向做一次 Spin；返回 True 表示已发起、原结果延后上报。"""
@@ -2927,7 +2951,7 @@ class PatrolNode(Node):
 
     # ---- 逃逸目标点：导航失败时先去附近空闲点，再重试原目标 ----
 
-    def _safe_start_escape(self, token, status):
+    def _safe_start_escape(self, token, status, note=''):
         try:
             return self._start_escape(token, status)
         except Exception as error:
@@ -2959,8 +2983,8 @@ class PatrolNode(Node):
         self._escape_status = status
         self._escape_point = deepcopy(point)
         self.get_logger().warning(
-            "导航失败（状态码 %s）：先到附近空闲点 (%.2f, %.2f) 再重试"
-            % (status, escape["x"], escape["y"]))
+            "导航失败（%s）：先到附近空闲点 (%.2f, %.2f) 再重试"
+            % (note or ('状态码 %s' % status), escape["x"], escape["y"]))
         future = self._action_client.send_goal_async(
             self._goal_message(escape, travel_heading=False))
         future.add_done_callback(self._escape_response_callback)
