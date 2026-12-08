@@ -45,11 +45,14 @@ def _launch_setup(context, *args, **kwargs):
         bt_xml = os.path.join(pkg, 'config', 'bt', bt_xml)
     if not os.path.exists(bt_xml):
         raise RuntimeError(f'找不到行为树文件: {bt_xml}')
+    # 真车必须 use_sim_time:=false，否则节点在等 /clock，全都不会动
+    use_sim = LaunchConfiguration('use_sim_time').perform(context).lower() in ('true', '1', 'yes')
+    use_initial_pose = LaunchConfiguration('set_initial_pose').perform(context).lower() in ('true', '1', 'yes')
     governor = LaunchConfiguration('speed_governor').perform(context).lower() in ('true', '1', 'yes')
     monitor = LaunchConfiguration('collision_monitor').perform(context).lower() in ('true', '1', 'yes')
     if governor and monitor:
         raise RuntimeError('collision_monitor 实验档要求 speed_governor:=false')
-    common = [params_file, {'use_sim_time': True}]
+    common = [params_file, {'use_sim_time': use_sim}]
 
     lifecycle_nodes = ['controller_server', 'planner_server', 'behavior_server',
                        'bt_navigator', 'waypoint_follower', 'velocity_smoother']
@@ -66,7 +69,7 @@ def _launch_setup(context, *args, **kwargs):
             package='slam_toolbox', executable='async_slam_toolbox_node',
             name='slam_toolbox', output='screen',
             parameters=[os.path.join(pkg, 'config', 'slam_params.yaml'),
-                        {'use_sim_time': True}]))
+                        {'use_sim_time': use_sim}]))
     else:
         lifecycle_nodes = ['map_server', 'amcl'] + lifecycle_nodes
         nodes.append(Node(
@@ -75,7 +78,7 @@ def _launch_setup(context, *args, **kwargs):
         nodes.append(Node(
             package='nav2_amcl', executable='amcl', name='amcl',
             output='screen', parameters=common + [{
-                'set_initial_pose': True,
+                'set_initial_pose': use_initial_pose,
                 'always_reset_initial_pose': False,
                 'initial_pose.x': LaunchConfiguration('initial_pose_x'),
                 'initial_pose.y': LaunchConfiguration('initial_pose_y'),
@@ -88,7 +91,7 @@ def _launch_setup(context, *args, **kwargs):
         nodes.append(Node(
             package='s300_nav', executable='speed_governor.py', name='speed_governor',
             output='screen',
-            parameters=[{'use_sim_time': True}]))
+            parameters=[{'use_sim_time': use_sim}]))
 
     nodes += [
         Node(package='nav2_controller', executable='controller_server',
@@ -118,7 +121,7 @@ def _launch_setup(context, *args, **kwargs):
                          ('/tf', 'tf'), ('/tf_static', 'tf_static')]),
         Node(package='nav2_lifecycle_manager', executable='lifecycle_manager',
              name='lifecycle_manager', output='screen',
-             parameters=[{'use_sim_time': True,
+             parameters=[{'use_sim_time': use_sim,
                           'autostart': autostart,
                           'bond_timeout': 0.0,
                           'attempt_respawn_reconnection': True,
@@ -129,6 +132,10 @@ def _launch_setup(context, *args, **kwargs):
 
 def generate_launch_description():
     return LaunchDescription([
+        DeclareLaunchArgument('use_sim_time', default_value='true',
+                              description='仿真 true；真车必须 false'),
+        DeclareLaunchArgument('set_initial_pose', default_value='true',
+                              description='真车传 false：等面板发 /initialpose，不要用假位姿'),
         DeclareLaunchArgument('initial_pose_x', default_value='0.0',
                               description='AMCL 初始位姿 x（仿真由 spawn 传入，真机由面板设定）'),
         DeclareLaunchArgument('initial_pose_y', default_value='0.0'),

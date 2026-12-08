@@ -62,5 +62,6 @@ def generate_launch_description():
                 'params_file': LaunchConfiguration('params_file'),
                 'bt_xml': LaunchConfiguration('bt_xml'),
                 'use_sim_time': 'false',
+                'set_initial_pose': 'true',    # 先用占位位姿把栈拉起来，再由面板校正
             }.items()),
     ])

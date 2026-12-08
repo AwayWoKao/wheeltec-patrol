@@ -52,12 +52,15 @@ amcl:
     update_min_d: 0.10
     scan_topic: /scan
     # 出生点已知 -> 直接给初始位姿，省去 RViz 里点 2D Pose Estimate
-    set_initial_pose: false
+    # 2026-12-08：改回 true——AMCL 必须一上电就发 map->odom，否则局部代价图的
+    # static_layer 拿不到 map 坐标系，costmap 激活失败 -> planner/bt 起不来。
+    # 与生产栈一致：先用占位位姿(0,0,0)把栈拉起来，再由面板发真实位姿。
+    set_initial_pose: true
     always_reset_initial_pose: false
     initial_pose:
       # 出生点离西墙 1.2 m：必须 > 膨胀半径 0.65 + 车长半 0.42，否则一出生就"贴障卡住"（pm T-088）
-      x: -8.2
-      y: 2.6
+      x: 0.0
+      y: 0.0
       z: 0.0
       yaw: 0.0
 
