@@ -2953,12 +2953,12 @@ class PatrolNode(Node):
 
     def _safe_start_escape(self, token, status, note=''):
         try:
-            return self._start_escape(token, status)
+            return self._start_escape(token, status, note)
         except Exception as error:
             self.get_logger().warning("逃逸目标计算失败: %s" % error)
             return False
 
-    def _start_escape(self, token, status):
+    def _start_escape(self, token, status, note=''):
         """返回 True 表示已发出逃逸目标，原目标失败暂缓上报。"""
         runtime = getattr(self, "_runtime", None)
         mission = getattr(runtime, "mission", None)
