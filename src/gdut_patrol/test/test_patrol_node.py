@@ -110,7 +110,8 @@ def test_execute_initial_pose_publishes_correct_message():
 
     result = node._execute_initial_pose({'x': 3.5, 'y': -1.2, 'yaw': 2.0})
 
-    assert len(published) == 1
+    # 2026-12-09：连发 2 次（AMCL 在 TF/scan 未就绪时会丢第一帧），并受命令超时约束
+    assert len(published) == 2
     msg = published[0]
     assert isinstance(msg, PoseWithCovarianceStamped)
     assert msg.header.frame_id == 'map'

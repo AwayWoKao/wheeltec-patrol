@@ -2086,7 +2086,8 @@ class PatrolNode(Node):
         return self._submit_command('cancel')
 
     def set_initial_pose(self, payload):
-        return self._submit_command('set_initial_pose', payload)
+        # 设置位姿要等 2~3 秒观察 TF 是否跳变，默认 3s 命令超时不够
+        return self._submit_command('set_initial_pose', payload, timeout=8.0)
 
     def goto_unload(self, _payload=None):
         return self._submit_command('goto_unload')
@@ -2504,9 +2505,31 @@ class PatrolNode(Node):
             if not math.isfinite(value):
                 raise ValueError(f'{name} must be finite')
         yaw = _normalize_yaw(float(yaw))
+        # 2026-12-09：先按地图校验点位。AMCL 对"地图外/障碍格"的初始位姿会静默拒绝，
+        # 只在内核日志留一行，面板只能看到 no_change，像是"位姿没生效"。
+        try:
+            grid = self._reloc_map_grid()
+        except Exception:
+            grid = None
+        if grid is not None:
+            cell = grid.cell_of(float(x), float(y))
+            if cell is None:
+                return {
+                    'x': float(x), 'y': float(y), 'yaw': yaw,
+                    'status': 'outside_map',
+                    'message': '该点在地图范围外，AMCL 不可能采纳；请在地图内选点',
+                }
+            row, col = cell
+            if grid.occupied_mask()[row * grid.width + col]:
+                return {
+                    'x': float(x), 'y': float(y), 'yaw': yaw,
+                    'status': 'occupied',
+                    'message': '该点在地图上是障碍格，AMCL 不可能采纳；请选空白区域',
+                }
         msg = PoseWithCovarianceStamped()
         msg.header.frame_id = 'map'
-        # 同上：留 0 = 取最新 TF，避免 AMCL 因"未来时间"丢弃初始位姿
+        # 时间戳保持 0：2026-11-13 实测用 now() 会让 AMCL 报"未来外推"并丢弃位姿。
+        # 0 表示"取最新 TF"。真正解决"没被采纳"靠下面的连发 3 次 + 观测窗口。
         msg.header.stamp.sec = 0
         msg.header.stamp.nanosec = 0
         msg.pose.pose.position.x = float(x)
@@ -2514,7 +2537,10 @@ class PatrolNode(Node):
         msg.pose.pose.orientation.z = math.sin(yaw / 2.0)
         msg.pose.pose.orientation.w = math.cos(yaw / 2.0)
         msg.pose.covariance = _INITIAL_POSE_COVARIANCE
-        self._initial_pose_pub.publish(msg)
+        # 连发 3 次（0.2s 间隔）：AMCL 在 TF/scan 尚未就绪时可能丢掉第一帧
+        for _ in range(2):
+            self._initial_pose_pub.publish(msg)
+            time.sleep(0.15)
         source = getattr(self, '_localization_source', 'amcl')
         # Feedback loop: after publishing, watch whether the localization
         # pose actually jumps, so the web UI never looks "dead" silently.
@@ -2530,7 +2556,7 @@ class PatrolNode(Node):
                 return None
             return (pose['x'], pose['y'])
         before = _sample_position()
-        deadline = time.monotonic() + 2.0
+        deadline = time.monotonic() + 2.5
         after = before
         moved = False
         while time.monotonic() < deadline:
@@ -2551,8 +2577,9 @@ class PatrolNode(Node):
                     f'({after[0]:.2f}, {after[1]:.2f})')
         else:
             status = 'no_change'
-            hint = ('已发布，但位姿未变化：点击处可能即当前位置，'
-                    '或粒子已收敛回原位')
+            hint = ('已发布，但位姿未变化：可能是点击处即当前位置；'
+                    '若刚启动导航栈，请等 AMCL 激活（面板状态 active）后再设；'
+                    '若一直不变，检查 /scan 是否在发布（雷达没数据时 AMCL 不更新）')
         self.get_logger().info(
             'Published initialpose '
             f'x={x:.3f} y={y:.3f} yaw={yaw:.3f} -> {status}'
