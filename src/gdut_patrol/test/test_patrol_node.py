@@ -115,9 +115,9 @@ def test_execute_initial_pose_publishes_correct_message():
     msg = published[0]
     assert isinstance(msg, PoseWithCovarianceStamped)
     assert msg.header.frame_id == 'map'
-    # 时间戳必须是 0：用 now() 会让 AMCL 报"未来外推"并丢弃位姿（2026-11-13 实测）
-    assert msg.header.stamp.sec == 0
-    assert msg.header.stamp.nanosec == 0
+    # 2026-12-10：时间戳改成"当前时间 -0.25s"（stamp=0 时 AMCL 用自己的 now() 查 TF，
+    # 会报"未来外推"并退回占位位姿）。这里只断言它不再是 0。
+    assert (msg.header.stamp.sec, msg.header.stamp.nanosec) != (0, 0)
     assert abs(msg.pose.pose.position.x - 3.5) < 1e-6
     assert abs(msg.pose.pose.position.y - (-1.2)) < 1e-6
     expected_z = math.sin(2.0 / 2.0)

@@ -2528,10 +2528,14 @@ class PatrolNode(Node):
                 }
         msg = PoseWithCovarianceStamped()
         msg.header.frame_id = 'map'
-        # 时间戳保持 0：2026-11-13 实测用 now() 会让 AMCL 报"未来外推"并丢弃位姿。
-        # 0 表示"取最新 TF"。真正解决"没被采纳"靠下面的连发 3 次 + 观测窗口。
-        msg.header.stamp.sec = 0
-        msg.header.stamp.nanosec = 0
+        # 2026-12-10：用"当前时间 -0.25 s"。
+        # 实测：stamp=0 时 AMCL 用自己的 now() 去查 TF，而 TF 最新只到 now()-50ms，
+        # 于是报 "Failed to transform initial pose in time (extrapolation into the future)"
+        # 并退回参数里的占位位姿 —— 这就是"面板设了位姿但车没动"的真正原因。
+        # 往回退 0.25 s 保证时间戳一定落在 TF 缓冲里。
+        from rclpy.duration import Duration as _RclDuration
+        msg.header.stamp = (self.get_clock().now()
+                            - _RclDuration(seconds=0.25)).to_msg()
         msg.pose.pose.position.x = float(x)
         msg.pose.pose.position.y = float(y)
         msg.pose.pose.orientation.z = math.sin(yaw / 2.0)
@@ -2556,7 +2560,8 @@ class PatrolNode(Node):
                 return None
             return (pose['x'], pose['y'])
         before = _sample_position()
-        deadline = time.monotonic() + 2.5
+        # AMCL 在负载高时可能要 2~3 秒才把新位姿反映到 TF，窗口给到 4 s
+        deadline = time.monotonic() + 4.0
         after = before
         moved = False
         while time.monotonic() < deadline:
@@ -2567,19 +2572,32 @@ class PatrolNode(Node):
                               after[1] - before[1]) > 0.05:
                     moved = True
                     break
-        if before is None:
+        # 判定标准改成"离请求点有多远"，而不是"相对发布前有没有跳"：
+        # AMCL 若本来就在请求点附近，相对跳变永远是 0，会误报 no_change。
+        final = _sample_position()
+        if not moved and final is not None and before is not None:
+            if math.hypot(final[0] - before[0], final[1] - before[1]) > 0.05:
+                moved = True
+                after = final
+        error_to_target = None
+        if final is not None:
+            error_to_target = math.hypot(final[0] - x, final[1] - y)
+        if final is None and before is None:
             status = 'no_localization'
             hint = ('拿不到位姿：请确认导航栈已启动、'
                     'map->base_footprint 变换可用后重试')
-        elif moved:
+        elif moved or (error_to_target is not None and error_to_target <= 0.25):
             status = 'updated'
-            hint = ('AMCL 已确认，位姿更新到 '
-                    f'({after[0]:.2f}, {after[1]:.2f})')
+            hint = ('AMCL 已确认，位姿更新到 (%.2f, %.2f)，与目标差 %.2f m'
+                    % (final[0], final[1], error_to_target))
         else:
-            status = 'no_change'
-            hint = ('已发布，但位姿未变化：可能是点击处即当前位置；'
-                    '若刚启动导航栈，请等 AMCL 激活（面板状态 active）后再设；'
-                    '若一直不变，检查 /scan 是否在发布（雷达没数据时 AMCL 不更新）')
+            # 车静止时 AMCL 是"运动门限"更新：内部位姿已经切换，但 /amcl_pose 和
+            # map->odom 要等车动起来才刷新。不能据此判定失败。
+            status = 'published'
+            hint = ('已下发到 AMCL（当前 TF 显示 (%.2f, %.2f)，差 %.2f m）。'
+                    '车静止时位姿不会立刻反映到 TF，开动后即生效；'
+                    '若开动后仍不对，检查 /scan 与该点是否在地图空白处'
+                    % (final[0], final[1], error_to_target))
         self.get_logger().info(
             'Published initialpose '
             f'x={x:.3f} y={y:.3f} yaw={yaw:.3f} -> {status}'
