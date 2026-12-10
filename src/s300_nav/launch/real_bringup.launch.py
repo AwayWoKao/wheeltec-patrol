@@ -63,5 +63,8 @@ def generate_launch_description():
                 'bt_xml': LaunchConfiguration('bt_xml'),
                 'use_sim_time': 'false',
                 'set_initial_pose': 'true',    # 先用占位位姿把栈拉起来，再由面板校正
+                # 占位点必须在所有地图的空白处：《测试窄口》的 (0,0) 是墙内
+                'initial_pose_x': '1.0',
+                'initial_pose_y': '9.0',
             }.items()),
     ])

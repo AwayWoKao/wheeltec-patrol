@@ -58,9 +58,11 @@ amcl:
     set_initial_pose: true
     always_reset_initial_pose: false
     initial_pose:
-      # 出生点离西墙 1.2 m：必须 > 膨胀半径 0.65 + 车长半 0.42，否则一出生就"贴障卡住"（pm T-088）
-      x: 0.0
-      y: 0.0
+      # 2026-12-10：(0,0) 在《测试窄口》地图上是墙内（净空 0.05 m），一启动就把车
+      # 放进墙里 -> 局部代价图全致命 -> DWB 无可行轨迹 -> 脱困无限倒车。
+      # (1.0, 9.0) 在两套地图上净空都是 1.25 m，作为占位安全。
+      x: 1.0
+      y: 9.0
       z: 0.0
       yaw: 0.0
 
@@ -272,19 +274,16 @@ local_costmap:
       footprint_padding: 0.0
       transform_tolerance: 0.3
       robot_radius: 0.0
-      # 2026-12-02：加静态层。雷达只有前向 180°，箱子在侧后方看不到时控制器会
-      # 贴到 0.32 m 以内，而全局代价图把起点格标成占据 -> 规划器 "Start occupied"
-      # -> 整条导航 abort，连回出生点都规划不出来。让局部代价图也知道已知墙。
-      plugins: ["static_layer", "obstacle_layer", "inflation_layer"]
-      static_layer:
-        plugin: "nav2_costmap_2d::StaticLayer"
-        map_subscribe_transient_local: true
+      # 2026-12-10 实验：去掉 static_layer。它在 rolling(odom) 局部代价图里会把地图墙
+      # 错位画到车上（实测机器人周围 626 个致命格），导致 DWB 无可行轨迹、脱困倒车。
+      # 生产栈的局部代价图本来就只有 voxel+inflation。
+      plugins: ["obstacle_layer", "inflation_layer"]
       obstacle_layer:
         plugin: "nav2_costmap_2d::ObstacleLayer"
         enabled: true
         observation_sources: scan
         scan:
-          topic: /scan
+          topic: /scan_filtered
           max_obstacle_height: 2.0
           clearing: true
           marking: true
@@ -336,7 +335,7 @@ global_costmap:
         enabled: true
         observation_sources: scan
         scan:
-          topic: /scan
+          topic: /scan_filtered
           max_obstacle_height: 2.0
           clearing: true
           marking: true
