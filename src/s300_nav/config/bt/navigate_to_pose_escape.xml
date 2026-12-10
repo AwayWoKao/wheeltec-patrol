@@ -31,11 +31,17 @@
           <FollowPath path="{path}" controller_id="{selected_controller}" error_code_id="{follow_path_error_code}"/>
         </S300StallGuard>
       </PipelineSequence>
-      <!-- 真车保守版：只盲倒 0.15 m 后交回规划；不转身、不撤退（staging_dist=0）
-                 spin_angle=0 时跳过转身，staging_dist=0 时跳过撤退到开阔点 -->
-      <S300Escape backup_dist="0.15" backup_speed="0.10" step="0.05" step_growth="0.03"
-                  max_step="0.10" forward_dist="0.08" forward_speed="0.08"
-                  spin_angle="0.0" spin_clearance="0.50" staging_dist="0.0" timeout="8.0"/>
+      <!-- 2026-12-10：加 GoalUpdated。原来没有这个节点，一旦进入脱困子树，
+           新目标永远不会打断它 -> navigator 一直处于 processing -> 面板发新任务被
+           "another navigator is processing" 拒绝（导航失败后再也发不出去）。
+           生产栈的 BT 本来就有 GoalUpdated，这边是漏了。 -->
+      <ReactiveFallback name="RecoveryFallback">
+        <GoalUpdated/>
+        <!-- 真车保守版：只盲倒 0.15 m 后交回规划；不转身、不撤退 -->
+        <S300Escape backup_dist="0.15" backup_speed="0.10" step="0.05" step_growth="0.03"
+                    max_step="0.10" forward_dist="0.08" forward_speed="0.08"
+                    spin_angle="0.0" spin_clearance="0.50" staging_dist="0.0" timeout="8.0"/>
+      </ReactiveFallback>
     </RecoveryNode>
   </BehaviorTree>
 </root>
