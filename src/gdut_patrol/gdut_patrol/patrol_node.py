@@ -2724,7 +2724,27 @@ class PatrolNode(Node):
         if scanner:
             scanner.clear()
 
+    def _preempt_stale_goal(self):
+        """发新目标前，把上一次没结束的目标取消掉。
+
+        Nav2 的 bt_navigator 在"正在处理"时会直接拒绝新目标
+        （Requested navigation ... while another navigator is processing）。
+        patrol 侧可能已经认为空闲（结果丢失/超时），而导航器那边还在跑，
+        于是新目标永远发不进去，表现为"导航失败后再也发不出去"。
+        """
+        handle = getattr(self, '_goal_handle', None)
+        if handle is None:
+            return
+        try:
+            handle.cancel_goal_async()
+        except Exception:
+            pass
+        time.sleep(0.6)
+        self._goal_handle = None
+        self._goal_handle_token = None
+
     def _send_goal(self, token, point):
+        self._preempt_stale_goal()
         future = self._action_client.send_goal_async(
             self._goal_message(point),
             feedback_callback=lambda message, value=token: self._feedback_callback(
